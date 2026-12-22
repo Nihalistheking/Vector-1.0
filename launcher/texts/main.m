@@ -200,7 +200,7 @@ static BOOL wrongUser(void) { struct stat s; return !trying() && stat(NSBundle.m
 
 int main(int count, const char **words) {
   @autoreleasepool {
-    if (count > 1 && !strcmp(words[1], "--check")) { if (wrongUser()) [SMAppService.mainAppService unregisterAndReturnError:nil]; puts(wrongUser() ? "wrong user" : "right user"); return 0; }
+    if (count > 1 && !strcmp(words[1], "--check")) { if (wrongUser()) [SMAppService.mainAppService unregisterAndReturnError:nil]; printf("%s, opens at sign-in: %s\n", wrongUser() ? "wrong user" : "right user", SMAppService.mainAppService.status == SMAppServiceStatusEnabled ? "yes" : "no"); return 0; }
     NSApplication *app = NSApplication.sharedApplication; Helper *helper = [Helper new]; app.delegate = helper; [app setActivationPolicy:trying() ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular]; [app run];
   }
 }
