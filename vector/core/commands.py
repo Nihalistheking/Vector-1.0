@@ -42,6 +42,10 @@ def spot(text: str) -> Command | None:
             return Command("open", screen, "Here you are.")
     if re.fullmatch(r"(?:so )?(?:what(?: else)?(?: (?:can|do) you)? do|what are you able to do|what can i (?:say|ask)(?: you)?|how(?: can you)? help(?: me)?|help|show me what you can do)(?: exactly)?", said):
         return Command("open", "home", WHAT_I_DO)
+    if re.fullmatch(r"(?:good ?night|night night|nighty night|(?:im|i am|ima|im gonna|i am going to|im going to|im about to|im bout to|im boutta) (?:go(?:ing)? to |off to |heading to |headed to |hit the )?(?:bed|sleep|hay)(?: now| soon)?|time for bed|(?:be )?quiet (?:until morning|for the night|tonight))(?: vector)?", said):
+        return Command("sleep", True, "Sleep well. I'll keep quiet until the morning.")
+    if re.fullmatch(r"(?:good )?morning|(?:im|i am) (?:up|awake)|wakey wakey", said):
+        return Command("sleep", False)
     if found := _hands(said, text):
         return found
     if said in ("stop", "stop it", "stop everything", "stop talking", "be quiet", "never mind", "nevermind", "cancel", "cancel that"):

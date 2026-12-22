@@ -24,9 +24,10 @@ from .brain.switchboard import Switchboard
 from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
-from .core import host
+from .core import host, startup
 from .core.choices import Choices, read_file, save_file
 from .core.jobs import Jobs
+from .core.night import Night
 from .core.facts import ABOUT_SCHOOL, ABOUT_THE_BRIEFING, ABOUT_YOUR_DAY, HOW_TO_BRIEF, Facts
 from .core.notebook import Notebook
 from .core.mac import MacStats
@@ -136,6 +137,7 @@ class VectorApp(F.NSObject):
             self.brains.cloud.hands = self.hands
             self.hands.coder = self.brains.cloud.workshop
         self.hands.browser, self.hands.courses = Browser(config.DATA / "browser"), lambda: self.courses
+        self.night = Night()
         self.jobs = Jobs(lambda job: AppHelper.callAfter(self.jobChanged, job), lambda job: AppHelper.callAfter(self.jobDone, job))
         self.hands.jobs, self.hands.errand = self.jobs, self.brains.cloud and self.brains.cloud.job
         self.parts, self.brokenParts = host.load(self)
@@ -176,7 +178,8 @@ class VectorApp(F.NSObject):
         every(20, lambda _: self.session.retune())
         F.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
             self, "screensChanged:", A.NSApplicationDidChangeScreenParametersNotification, None)
-        self.hud.open()
+        if not startup.opened_by_the_mac():  # when the Mac starts, it's just the orb
+            self.hud.open()
         self.session.load()
         if (config.DATA / "ask_permissions").exists():
             Thread(target=self.askForEverything, daemon=True).start()
@@ -203,6 +206,7 @@ class VectorApp(F.NSObject):
             self.showClaude()
             self.setWake()
             Thread(target=self.startParts, name="parts", daemon=True).start()
+            startup.first_time(self.choices.now["at_login"])
         elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?") and "released" in self.session.last_turn.marks:
             self.wake.listen_now()  # it asked you something, rather than reading out someone's text
 
@@ -348,6 +352,15 @@ class VectorApp(F.NSObject):
         elif entry["how"] == "done" and entry["what"] == "remember":
             self.memoryChanged()
 
+    # Out loud
+    @objc.python_method
+    def speak(self, line: str, must: bool = False) -> None:
+        """In the next gap, or in the morning if you're asleep. `must` is for what you set yourself, such as timers."""
+        if self.night.quiet and not must:
+            self.night.hold(line)
+        else:
+            self.session.announce(line)
+
     # Work in the background
     @objc.python_method
     def jobCard(self, job, stay: float) -> dict:
@@ -367,7 +380,7 @@ class VectorApp(F.NSObject):
             self.hud.drop(f"job:{job.id}")
             return
         self.hud.pop(self.jobCard(job, 20))
-        self.session.announce(job.says or f"{job.title} is done.")
+        self.speak(job.says or f"{job.title} is done.")
 
     @objc.python_method
     def stopEverything(self) -> None:
@@ -555,6 +568,9 @@ class VectorApp(F.NSObject):
         how = self.alerts.decide(who, app)
         if how == "ignore":
             return
+        if self.night.quiet:
+            self.night.someone(who, app)
+            return
         self.hud.hear("alert", {"who": who, "app": app, "text": text, "how": how})
         if line := words(who, app, text, how):
             self.chime("alert")
@@ -692,6 +708,8 @@ class VectorApp(F.NSObject):
                 self.session.sound_like(self.choices.now["voice"], self.pace(), "This is how I'll sound from now on.")
             elif key == "talk":
                 self.keys.use(self.keyLogic())
+            elif key == "at_login":
+                Thread(target=startup.set_open_at_login, args=(bool(value),), daemon=True).start()
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
 
@@ -751,7 +769,7 @@ class VectorApp(F.NSObject):
             return
         save_file(asked, now.date().isoformat())
         if (n := len(self.mind.worth_pruning())) >= 3:
-            self.session.announce(f"Your second brain has {n} notes that look worth pruning. They're under Brain, in Timelines, whenever you like.")
+            self.speak(f"Your second brain has {n} notes that look worth pruning. They're under Brain, in Timelines, whenever you like.")
 
     @objc.python_method
     def watchNotes(self) -> None:
@@ -839,6 +857,17 @@ class VectorApp(F.NSObject):
             self.session.keep_private()
             return self.sendText(*sending)
         command = commands.spot(text)
+        if command and command.do == "sleep":
+            if command.value:
+                self.night.sleep()
+                AppHelper.callAfter(self.hud.clear)
+                return command.reply
+            if self.night.quiet:
+                hello = f"{'Good morning' if datetime.now().hour < 12 else 'Hello again'}{f', {self.choices.call_you}' if self.choices.call_you else ''}."
+                return f"{hello} {self.night.wake() or 'Nothing came in while you slept.'}"
+            command = None  # just a hello, so a brain can answer it
+        if self.night.over() and (missed := self.night.wake()):
+            self.session.announce(missed)  # you're clearly up, so here's what you slept through
         if command is None:
             return instant.answer(text)
         if command.do == "stop":

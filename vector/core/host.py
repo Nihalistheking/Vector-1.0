@@ -28,7 +28,7 @@ class LiveHost(Host):
     assignments = property(lambda self: self._app.assignments or [])
 
     def say(self, line: str) -> None:
-        self._app.session.announce(line)
+        self._app.speak(line)
 
     def show(self, data: dict | None) -> None:
         AppHelper.callAfter(self._app.hud.hear, "part", {"name": self.name, "data": data})
