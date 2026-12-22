@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const bridge = window.webkit?.messageHandlers?.vector, body = document.body;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let choices = {panels: true, name: '', use_name: true, sounds: true, calm: false, brain: 'auto', wake: false, corner: 'bottom_right', sample: false};
+let choices = {panels: true, name: '', use_name: true, sounds: true, calm: false, brain: 'auto', wake: false, nap: false, corner: 'bottom_right', sample: false};
 let alerts = {groups: [
     {id: 'family', name: 'Family', people: [], apps: 'any', do: {any: 'read'}},
     {id: 'friends', name: 'Close friends', people: [], apps: 'any', do: {any: 'name'}},
@@ -168,7 +168,7 @@ function rest() { if (live.state === 'idle' && !overlay() && (!live.note || /^(R
 function top() {
   const t = clock(); $('#clock').textContent = t.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); $('#date').textContent = t.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
   const dot = (label, cls = '') => `<span class="${cls}">${label}</span>`;
-  $('#status').innerHTML = (sample() ? dot('Sample day', 'warn') : '') + dot(live.state === 'loading' && bridge ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, live.state === 'loading' && bridge ? 'off' : '') + dot(!bridge ? 'Claude ready' : !live.claude?.on ? 'Claude not signed in' : live.claude.resting ? `Claude resting until ${esc(live.claude.until)}` : 'Claude ready', !bridge || live.claude?.on && !live.claude.resting ? '' : 'off');
+  $('#status').innerHTML = (sample() ? dot('Sample day', 'warn') : '') + (bridge && choices.nap && !ready.brain ? dot('Qwen4 asleep', 'off') : dot(bridge && !ready.brain ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, bridge && !ready.brain ? 'off' : '')) + dot(!bridge ? 'Claude ready' : !live.claude?.on ? 'Claude not signed in' : live.claude.resting ? `Claude resting until ${esc(live.claude.until)}` : 'Claude ready', !bridge || live.claude?.on && !live.claude.resting ? '' : 'off');
   clockface();
 }
 
@@ -236,7 +236,7 @@ const SCREENS = {
       plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a === 'Claude' && bridge && !live.claude?.on ? '<button data-tell="sign_in">Sign in</button>' : 'Working now')}</span></div>`).join(''), ''),
       bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), '') : '')}
       ${column('c5',
-      plain('Which brain', line('Who answers', 'Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + limit, 'big'),
+      plain('Which brain', line('Who answers', 'Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + line('Let Qwen4 sleep', 'Frees several gigabytes. It wakes up in about ten seconds when Claude can’t answer.', toggle('nap', 'Let Qwen4 sleep until it is needed')) + limit, 'big'),
       plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('“Hey Vector”', 'Listens for its name all the time, on this Mac only. macOS shows an orange dot while the mic is on.', toggle('wake', 'Listen for Hey Vector')) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), ''),
       plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), ''))}</div></div>`; },
 };
@@ -343,7 +343,7 @@ const HEAR = {
   },
   claude(c) { live.claude = c; top(); fill('job'); if (screen === 'controls') redraw('controls'); },
   voice(secs) { live.secs = secs; },
-  progress(part) { ready[part] = true; hints(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },
+  progress(part) { ready[part] = true; hints(); top(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },
   caption(text) { if (bridge && text === 'Working it out') step('Working it out'); live.note = text; text === 'Ready' ? rest() : speak(text, undefined, live.secs); live.secs = 0; },
   said(text) { step('Answering out loud'); const t = live.talks.at(-1); if (t) t.say += (t.say ? ' ' : '') + text; fill('talks'); },
   permissions(list) { live.permissions = list; layout(); if (screen === 'controls') redraw('controls'); },

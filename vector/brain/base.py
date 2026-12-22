@@ -25,6 +25,16 @@ class Brain(ABC):
         """Why this brain can't be used right now, or None if it can."""
         return None
 
+    @property
+    def ready(self) -> bool:
+        """Whether it could start answering right now."""
+        return True
+
+    @property
+    def slow(self) -> bool:
+        """Whether something, such as too little memory, is holding it back."""
+        return False
+
     def start(self) -> None:
         """Load the brain. Returns once it can answer."""
 

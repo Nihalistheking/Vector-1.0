@@ -157,6 +157,8 @@ class Session:
         self._set(LOADING)
         self.bus.send("caption", "Waking up")
         started = time.monotonic()
+        if self.brains.cloud:
+            self.brains.greet_cloud(self._messages("Hello", self.brains.cloud))
         brain = Thread(target=self._load_brain, daemon=True)
         brain.start()
         self.voice.start()
@@ -165,9 +167,10 @@ class Session:
         self.bus.send("progress", "ears")
         if self.fill_after:
             self._fillers = {words: self.voice.speak(words) for words in FILLERS}
-        brain.join()
-        if self._brain_problem:
-            raise BrainError(self._brain_problem)
+        if not (self.brains.cloud and self.brains.cloud_can_cover(wait=4)):  # otherwise Claude covers while the local brain wakes up
+            brain.join()
+            if self._brain_problem:
+                raise BrainError(self._brain_problem)
         self._ready = True
         log.info("Ready in %.1fs", time.monotonic() - started)
         self._set(IDLE)
@@ -178,6 +181,8 @@ class Session:
     def _load_brain(self) -> None:
         try:
             self._brain_problem = None
+            if self.brains.nap and self.brains.cloud_can_cover(wait=10):
+                return  # it wakes up when it's needed
             self.brains.start()
             self._prepare()
             self.bus.send("progress", "brain")
@@ -188,8 +193,6 @@ class Session:
     def _prepare(self) -> None:
         # The date is the same all day, so this much can be read ahead of time.
         self.brains.brain.prepare(self._warm_up())
-        if self.brains.cloud:
-            self.brains.greet_cloud(self._messages("Hello", self.brains.cloud))
 
     def _warm_up(self) -> list[dict]:
         return self._messages("Hello", self.brains.brain)
@@ -253,9 +256,19 @@ class Session:
             if self._ready:  # the brain re-reads its instructions in the background, so you can keep talking
                 Thread(target=self._reread, name="reread", daemon=True).start()
 
+    def nap(self, on: bool) -> None:
+        """Lets the local brain sleep until it's needed, or wakes it up again."""
+        self.brains.nap = on
+        def go() -> None:
+            if on and self.brains.cloud_can_cover():
+                self.brains.brain.stop()
+            elif not on:
+                self._load_brain()
+        Thread(target=go, name="nap", daemon=True).start()
+
     def reread(self) -> None:
         """What it knows about you changed, so the local brain reads its instructions again in the background."""
-        if self._ready:
+        if self._ready and self.brains.brain.ready:
             Thread(target=self._reread, name="reread", daemon=True).start()
 
     def _reread(self) -> None:

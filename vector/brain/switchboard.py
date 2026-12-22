@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from threading import RLock, Thread
+from threading import Event, RLock, Thread
 
 from ..core.memory import free_memory_gb
 from ..core.registry import build
@@ -34,6 +34,8 @@ class Switchboard:
         self._lock = RLock()
         self._using_gb = 0.0  # what the loaded brain really took, measured
         self._told: str | None = None
+        self._greeted = Event()
+        self.nap = False  # True lets the local brain sleep, and free its memory, until it's needed
 
     @property
     def brain(self) -> Brain:
@@ -52,10 +54,20 @@ class Switchboard:
         def go() -> None:
             try:
                 self.cloud.prepare(messages)
+                self.cloud.on_limits(self.cloud.tightest())
             except Exception:
                 log.exception("Claude isn't ready")
+            finally:
+                self._greeted.set()
         if self.cloud and self.auto:
             Thread(target=go, name="greet", daemon=True).start()
+        else:
+            self._greeted.set()
+
+    def cloud_can_cover(self, wait: float = 0) -> bool:
+        """Whether Claude can answer while the local brain is still waking up."""
+        self._greeted.wait(wait)
+        return bool(self.auto and self.cloud and self.cloud.signed_in and not self.cloud.unavailable_reason())
 
     def _load(self, brain: Brain) -> None:
         before = self._free_gb()
@@ -67,13 +79,16 @@ class Switchboard:
         if not self.auto or self.cloud is None:
             return Pick(self.brain, self.brain.label)
         need = picker.need(text)
-        if need == picker.EASY:
+        easy = need == picker.EASY
+        if easy and self.brain.ready and not self.brain.slow:
             return Pick(self.brain, self.brain.label, why="Really easy, so it stays on this Mac.")
         if reason := self.cloud.unavailable_reason():
             return self.instead(reason)
         self._told = None
-        effort = picker.EFFORT[need]
+        effort = picker.EFFORT.get(need, "medium")
+        local = self.brain.label.split()[0]
         return Pick(self.cloud, f"{self.cloud.label}, {effort}", effort, {
+            picker.EASY: f"Really easy, but {local} is {'short on memory' if self.brain.ready else 'asleep' if self.nap else 'still waking up'}, so Claude is quicker.",
             picker.SOME: "A simple question, so medium is plenty.", picker.MORE: "Medium would do, so it gets high.",
             picker.MOST: "A big one, so it gets everything."}[need])
 

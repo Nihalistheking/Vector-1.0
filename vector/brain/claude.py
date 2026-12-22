@@ -22,15 +22,15 @@ from threading import Event, Lock, Thread
 from urllib.parse import urlparse
 
 from ..core.choices import read_file, save_file
-from ..core.config import ROOT
+from ..core.config import DATA
 from ..hands import connections
 from ..hands.safety import ASK, NEVER
 from .base import Brain, BrainError
 
 log = logging.getLogger("vector.claude")
 warnings.filterwarnings("ignore", message=".*can_use_tool.*")  # the tools it skips are Vector's own, which have their own check
-FOLDER = ROOT / "data" / "claude"   # an empty place to work, so it doesn't pick up instructions from any project
-LIMITS = ROOT / "data" / "limits.json"
+FOLDER = DATA / "claude"   # an empty place to work, so it doesn't pick up instructions from any project
+LIMITS = DATA / "limits.json"
 IDLE_SECONDS = 15 * 60
 STAY_CONNECTED = 4 * 60               # after using Gmail or Google, follow-ups can still reach it
 LONGEST = 40                         # messages before a conversation starts fresh with a recap

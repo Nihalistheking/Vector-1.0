@@ -102,3 +102,14 @@ def test_its_name_is_taken_off_the_front():
     assert without_name("Hey Vector, what's next?") == "What's next?" and without_name("What's a vector?") == "What's a vector?" and without_name("Hey Vector.") == "Hey Vector."
     for said in ("Hey Vector", "OK, vector.", "Hi victor"): assert CALLED.match(said)
     for said in ("The vector points up", "Hey Victoria", "Hey, what's up", "Vector fields"): assert not CALLED.match(said)
+
+
+def test_claude_covers_while_qwen_is_slow_or_asleep(monkeypatch):
+    b = board(); b.cloud.signed_in = True; state = {"ready": False, "slow": False}
+    monkeypatch.setattr(Local, "ready", property(lambda s: state["ready"])); monkeypatch.setattr(Local, "slow", property(lambda s: state["slow"]))
+    p = b.pick("Tell me a joke"); assert p.brain is b.cloud and p.effort == "medium" and "still waking up" in p.why
+    b.nap = True; assert "asleep" in b.pick("Tell me a joke").why
+    state.update(ready=True, slow=True); assert "short on memory" in b.pick("Tell me a joke").why
+    state["slow"] = False; assert b.pick("Tell me a joke").brain is b.brains["local"]
+    state["ready"] = False; b.cloud.reason = "Claude isn't signed in."; assert b.pick("Tell me a joke").brain is b.brains["local"], "nobody else can"
+    assert not b.cloud_can_cover(); b.cloud.reason = None; assert b.cloud_can_cover()

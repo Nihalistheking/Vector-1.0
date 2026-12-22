@@ -103,6 +103,7 @@ class LlamaBrain(Brain):
         self._free_gb = free_gb
         self._server: _Server | None = None
         self._next: _Server | None = None  # a new mode warming up while the current one keeps answering
+        self._up = False  # it has read its instructions and can answer straight away
         self._lock = Lock()
         self._wanted: str | None = None
         self._calm_until = 0.0
@@ -114,6 +115,14 @@ class LlamaBrain(Brain):
     @property
     def mode(self) -> str | None:
         return self._server.mode if self._server else None
+
+    @property
+    def ready(self) -> bool:
+        return self._up and self._server is not None and self._server.alive()
+
+    @property
+    def slow(self) -> bool:
+        return self.mode == LOW
 
     @property
     def using_gb(self) -> float | None:
@@ -165,7 +174,7 @@ class LlamaBrain(Brain):
 
     def stop(self) -> None:
         with self._lock:
-            servers, self._server, self._next = (self._server, self._next), None, None
+            servers, self._server, self._next, self._up = (self._server, self._next), None, None, False
         for server in servers:
             if server:
                 server.end()
@@ -222,6 +231,7 @@ class LlamaBrain(Brain):
     def prepare(self, messages: list[dict]) -> None:
         self.start()
         self._get_ready(self._server, messages)
+        self._up = True
 
     def _get_ready(self, server: _Server, messages: list[dict]) -> None:
         for _ in self._ask(server, messages, Event(), 1):

@@ -57,14 +57,14 @@ def every(seconds: float, do) -> F.NSTimer:
 class VectorApp(F.NSObject):
     def applicationDidFinishLaunching_(self, _):
         self.settings = s = config.load()
-        self.choices = Choices(config.ROOT / "data" / "choices.json", s)
-        self.alerts = Alerts(config.ROOT / "data" / "alerts.json")
+        self.choices = Choices(config.DATA / "choices.json", s)
+        self.alerts = Alerts(config.DATA / "alerts.json")
         self.hud = build("screen", s["screen"])
         self.hud.tell = self.told
         self.hud.start()
         self.hud.hear("choices", self.choices.now)
         self.hud.hear("alerts", self.alerts.rules)
-        self.hud.hear("memory", Notebook(config.ROOT / "data" / "memory.md").facts())
+        self.hud.hear("memory", Notebook(config.DATA / "memory.md").facts())
         self.chimes, self.stats = Chimes(), MacStats()
         self.state, self.reading, self.permitted, self.lastSaid = "loading", None, None, ""
 
@@ -72,6 +72,7 @@ class VectorApp(F.NSObject):
         self.mic, self.player = Microphone(), Player()
         s["brain"]["active"] = self.choices.now["brain"]
         self.brains = Switchboard(s)
+        self.brains.nap = self.choices.now["nap"]
         if self.brains.cloud:
             self.brains.cloud.on_limits = lambda _: AppHelper.callAfter(self.showClaude)
         ears = build("ears", s["ears"])
@@ -84,11 +85,11 @@ class VectorApp(F.NSObject):
         self.session.facts.add(ABOUT_THE_BRIEFING, "How to give the briefing", lambda: HOW_TO_BRIEF)
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
         self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
-        self.notebook = Notebook(config.ROOT / "data" / "memory.md")
+        self.notebook = Notebook(config.DATA / "memory.md")
         self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
         self.hands = Hands(self.approvals, self.day, self.timers, self.notebook, report=lambda step: self.bus.send("step", step),
                            did=lambda entry: AppHelper.callAfter(self.hud.hear, "did", entry))
-        self.routines, self.reminded = Routines(config.ROOT / "data" / "routines.json"), set()
+        self.routines, self.reminded = Routines(config.DATA / "routines.json"), set()
         self.hud.hear("routines", self.routines.all)
         names = Names()
         self.inbox = Inbox([Messages(name_for=names), WhatsApp()], lambda x: AppHelper.callAfter(self.notify, x["who"], x["app"], x["text"]))
@@ -120,7 +121,7 @@ class VectorApp(F.NSObject):
             self, "screensChanged:", A.NSApplicationDidChangeScreenParametersNotification, None)
         self.hud.open()
         self.session.load()
-        if (config.ROOT / "data" / "ask_permissions").exists():
+        if (config.DATA / "ask_permissions").exists():
             Thread(target=self.askForEverything, daemon=True).start()
 
     # What happens to Vector.
@@ -298,7 +299,7 @@ class VectorApp(F.NSObject):
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
             self.notebook.make()
-            A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "data" / "memory.md")))
+            A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.DATA / "memory.md")))
         elif what == "open_keys":
             self.openKeySettings_(None)
         elif what == "permit" and value in {p.id for p in permissions.ALL}:
@@ -315,6 +316,8 @@ class VectorApp(F.NSObject):
                 self.session.use_brain(value)
             elif key == "wake":
                 self.setWake()
+            elif key == "nap":
+                self.session.nap(value)
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
 
@@ -393,7 +396,7 @@ class VectorApp(F.NSObject):
             AppHelper.callAfter(self.hud.hear, "caption", text)
 
         missing = permissions.ask_all(say, lambda: None)
-        (config.ROOT / "data" / "ask_permissions").unlink(missing_ok=True)
+        (config.DATA / "ask_permissions").unlink(missing_ok=True)
         log.info("Permissions still missing: %s", missing or "none")
         say(f"Still off: {', '.join(missing)}." if missing else "Everything is on. Thank you.")
 
