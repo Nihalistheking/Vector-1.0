@@ -13,7 +13,7 @@ import objc
 from PyObjCTools import AppHelper
 
 from .brain.switchboard import Switchboard
-from .core import commands, config
+from .core import commands, config, permissions
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core.choices import Choices
@@ -79,6 +79,8 @@ class VectorApp(F.NSObject):
             self, "screensChanged:", A.NSApplicationDidChangeScreenParametersNotification, None)
         self.hud.open()
         self.session.load()
+        if (config.ROOT / "data" / "ask_permissions").exists():
+            Thread(target=self.askForEverything, daemon=True).start()
 
     # What happens to Vector.
     @objc.python_method
@@ -163,6 +165,16 @@ class VectorApp(F.NSObject):
         return command.reply
 
     # Permissions and menus.
+    @objc.python_method
+    def askForEverything(self) -> None:
+        def say(text: str) -> None:
+            AppHelper.callAfter(self.hud.hear, "caption", text)
+
+        missing = permissions.ask_all(say, lambda: None)
+        (config.ROOT / "data" / "ask_permissions").unlink(missing_ok=True)
+        log.info("Permissions still missing: %s", missing or "none")
+        say(f"Still off: {', '.join(missing)}." if missing else "Everything is on. Thank you.")
+
     @objc.python_method
     def askPermissions(self) -> None:
         AV.AVCaptureDevice.requestAccessForMediaType_completionHandler_(

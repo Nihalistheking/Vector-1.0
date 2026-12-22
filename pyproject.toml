@@ -15,6 +15,18 @@ dependencies = [
   "pyobjc-framework-WebKit>=13.1",
   "pyobjc-framework-AVFoundation>=13.1",
   "en-core-web-sm",
+  "claude-agent-sdk==0.2.201",
+  "mcp==2.4.0",
+  "playwright==1.66.1",
+  "onnxruntime==1.32.0",
+  "pyobjc-framework-applicationservices==13.1",
+  "pyobjc-framework-coretext==13.1",
+  "pyobjc-framework-eventkit==13.1",
+  "pyobjc-framework-contacts==13.1",
+  "pyobjc-framework-screencapturekit==13.1",
+  "pyobjc-framework-scriptingbridge==13.1",
+  "pyobjc-framework-security==13.1",
+  "pyobjc-framework-vision==13.1",
 ]
 
 [dependency-groups]
