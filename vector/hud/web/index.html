@@ -6,6 +6,10 @@
 <meta name="claude:search" content="A working preview of Vector, a personal Mac voice assistant with a Jarvis-style holographic interface. A glowing particle sphere sits inside a clock ring that shows the next twelve hours, and panels curve around it like a helmet visor. Hold the sphere or pick a question to watch it answer, follow a request through the workflow, fly through a second brain of linked notes, try what-if grades, and edit who can interrupt you. Ice blue on near black, filled with a sample school day.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="parts/grades.css">
+<link rel="stylesheet" href="parts/work.css">
+<link rel="stylesheet" href="parts/study.css">
+<link rel="stylesheet" href="parts/people.css">
 </head>
 <body class="window">
 <div id="veil" aria-hidden="true"></div>
@@ -40,6 +44,7 @@
     <div class="mindleft"></div><div class="mindright" aria-live="polite" hidden></div><div class="mindbar"></div>
   </section>
   <section class="screen split2" data-name="school" aria-label="School" hidden></section>
+  <section class="screen split2" data-name="people" aria-label="People" hidden></section>
   <section class="screen split2" data-name="activity" aria-label="Activity" hidden></section>
   <section class="screen split2" data-name="workflow" aria-label="Workflow" hidden></section>
   <section class="screen split2" data-name="alerts" aria-label="Alerts" hidden></section>
@@ -53,6 +58,11 @@
 <script src="core.js"></script>
 <script src="mind.js"></script>
 <script src="sample.js"></script>
+<script src="parts.js"></script>
+<script src="parts/grades.js"></script>
+<script src="parts/work.js"></script>
+<script src="parts/study.js"></script>
+<script src="parts/people.js"></script>
 <script src="hud.js"></script>
 </body>
 </html>

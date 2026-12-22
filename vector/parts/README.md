@@ -27,6 +27,8 @@ Plain JavaScript, no libraries. The file registers one object. `hud.js` does the
 - A button is `<button data-do="flip" data-value="3">Flip</button>`. Pressing it calls `Part.told("flip", "3")`, or `PARTS.study.press('flip', '3', d, ui)` first if you
   have one. Return true from `press` to handle it on the page alone, which is also how the preview works.
 - Colors are the variables at the top of `hud.css`: `--ice`, `--hot`, `--mid`, `--soft`, `--line`, and `--warn` (orange, only for warnings). Prefix your own classes with the part's name.
+- `press`, `input` and `key(key, d, ui)` are optional. A `<form data-do="add">` sends all its named fields as one object. `empty(ui)` is what to show before there's any data.
+- Redrawing keeps the scroll and whatever is being typed, as long as each field has an `id`.
 - Text is at least 14px. Sentence case. It has to work from 390 to 1600 pixels wide.
 
 See it with `.venv/bin/python tests/look.py 1440x900 school study` (page, then tab). The picture lands in a temporary folder, and it prints where, along with any script errors.

@@ -25,7 +25,10 @@ const holo = Hologram($('#holo'), {points: phone ? 6000 : 12000, floor: true, du
   || {at() {}, start() {}, stop() {}, once() {}, mouse: {}, beams: [], goal: {}};  // no WebGL: everything else still works
 const pretend = bridge ? null : Pretend((t, v) => hear(t, v), () => choices, id => focus(id));
 const tell = (what, value) => bridge ? bridge.postMessage(JSON.stringify({what, value})) : pretend.tell(what, value);
-const nav = {home: 'Home', mind: 'Brain', school: 'School', activity: 'Activity', workflow: 'Workflow', alerts: 'Alerts', controls: 'Controls'};
+// ---- parts: grades, assignments, study and people. See vector/parts/README.md
+const ORDER = ['grades', 'work', 'study', 'people'], onTab = {school: 'overview', people: 'people'};
+const partsOn = page => ORDER.filter(n => PARTS[n]?.place === page);
+const nav = {home: 'Home', mind: 'Brain', school: 'School', ...(partsOn('people').length ? {people: 'People'} : {}), activity: 'Activity', workflow: 'Workflow', alerts: 'Alerts', controls: 'Controls'};
 let screen = 'home', focused = null, booted = false;
 
 // ---- time
@@ -214,10 +217,36 @@ function whatIf() {
     ${rows.map(([n, name]) => row(c.now >= n ? `To keep ${name}` : `To get ${name}`, reach(n), '')).join('')}${Math.abs(l.base - c.now) > .3 ? `<p class="soft" style="font-size:14px">Your school shows ${c.now}%, but the scores it lists make ${l.base.toFixed(1)}%. It may drop or curve some.</p>` : ''}`;
 }
 
+const partData = name => live.parts?.[name] ?? (sample() ? PARTS[name]?.sample : null);
+const partUi = name => ({esc, plain, row, pickOne, toggle, bridge, sample, tell: (what, value) => tell('part', {name, what, value}), redraw: () => redrawPart(name)});
+const tabs = page => { const list = partsOn(page); return list.length < 2 && page !== 'school' ? '' : `<div class="tabs" role="group" aria-label="Pages">${[...(page === 'school' ? [['overview', 'Overview']] : []), ...list.map(n => [n, PARTS[n].title])].map(([n, title]) => `<button data-tab="${n}" aria-pressed="${onTab[page] === n}">${esc(title)}</button>`).join('')}</div>`; };
+function partHtml(name) {
+  const d = partData(name), p = PARTS[name]; let inside;
+  try { inside = d ? p.draw(d, partUi(name)) : p.empty?.(partUi(name)) ?? plain(esc(p.title), '<div class="none"><p>Nothing here yet.</p></div>'); } catch (e) { console.error(name, e); inside = plain(esc(p.title), '<div class="none"><p>This page hit a problem. The rest of Vector still works.</p></div>'); }
+  return `<div class="cols part part-${name}" data-part="${name}">${inside}</div>`;
+}
+function partReady(name) { if (!PARTS[name]) return; const box = $(`.part-${name}`), d = partData(name); if (box && d) try { PARTS[name].after?.(box, d, partUi(name)); } catch (e) { console.error(name, e); } }
+// Draws it again without losing your place, what you were typing, or the scroll
+function redrawPart(name) {
+  const box = $(`.part-${name}`); if (!box) return; const on = document.activeElement, id = box.contains(on) ? on.id : '', spot = id ? [on.selectionStart, on.selectionEnd, on.value] : null, main = box.closest('.main'), at = main?.scrollTop;
+  box.outerHTML = partHtml(name); const fresh = $(`.part-${name}`); all('.panel', fresh).forEach(p => { sizes.observe(p); frame(p); p.classList.add('on'); }); if (main) main.scrollTop = at; const field = id && document.getElementById(id);
+  if (field) { field.focus(); if (spot && 'value' in field) { if (field.type === 'text' || field.tagName === 'TEXTAREA') field.value = spot[2]; try { field.setSelectionRange(spot[0], spot[1]); } catch {} } } partReady(name);
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'); if (t && onTab[screen] !== undefined) { onTab[screen] = t.dataset.tab; redraw(screen); return; }
+  const b = e.target.closest('[data-do]'), box = b?.closest('[data-part]'); if (!box || b.disabled) return; const name = box.dataset.part, {do: what, value} = b.dataset;
+  if (PARTS[name].press?.(what, value, partData(name), partUi(name), b) !== true) tell('part', {name, what, value: value ?? null});
+});
+for (const kind of ['input', 'change']) document.addEventListener(kind, e => { const box = e.target.closest?.('[data-part]'); if (box && 'in' in e.target.dataset) PARTS[box.dataset.part].input?.(e.target, partData(box.dataset.part), partUi(box.dataset.part), kind); });
+document.addEventListener('submit', e => { const box = e.target.closest('[data-part]'); if (!box || !e.target.dataset.do) return; e.preventDefault(); const value = Object.fromEntries(new FormData(e.target)), name = box.dataset.part; if (PARTS[name].press?.(e.target.dataset.do, value, partData(name), partUi(name), e.target) !== true) tell('part', {name, what: e.target.dataset.do, value}); });
+document.addEventListener('keydown', e => { const n = onTab[screen]; if (PARTS[n]?.key && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && PARTS[n].key(e.key, partData(n), partUi(n)) === true) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
 const SCREENS = {
+  people: () => aside('People', 'Who’s waiting for you, what you owe, and who you’re writing to.', tabs('people')) + `<div class="main">${partHtml(onTab.people)}</div>`,
   school() {
-    const s = data('school'); if (!s) return aside('School', 'Grades, due dates and what-if grades.') + `<div class="main"><div class="cols">${links()}${plain('What you’ll get', '<div class="none"><p>Your grades and how they’re moving, what’s due, and the exact score you need on the next test. Vector only reads. It can’t hand anything in.</p><button data-toggle="sample">See it with sample data</button></div>', 'c12')}</div></div>`;
-    return aside('School', `${s.due.length ? `${s.due.filter(d => d.soon).length || 'Nothing'} due by tomorrow.` : ''} ${s.classes.length ? `GPA ${esc(s.gpa)}, unweighted.` : ''}`) + `<div class="main"><div class="cols">
+    if (PARTS[onTab.school]) return aside('School', '', tabs('school')) + `<div class="main">${partHtml(onTab.school)}</div>`;
+    const s = data('school'); if (!s) return aside('School', 'Grades, due dates and what-if grades.', tabs('school')) + `<div class="main"><div class="cols">${links()}${plain('What you’ll get', '<div class="none"><p>Your grades and how they’re moving, what’s due, and the exact score you need on the next test. Vector only reads. It can’t hand anything in.</p><button data-toggle="sample">See it with sample data</button></div>', 'c12')}</div></div>`;
+    return aside('School', `${s.due.length ? `${s.due.filter(d => d.soon).length || 'Nothing'} due by tomorrow.` : ''} ${s.classes.length ? `GPA ${esc(s.gpa)}, unweighted.` : ''}`, tabs('school')) + `<div class="main"><div class="cols">
       ${plain('Grades', `<div class="scroll"><table style="min-width:440px"><thead><tr><th>Class</th><th>Grade</th><th>Lately</th><th>Last score</th></tr></thead><tbody>${s.classes.length ? '' : '<tr><td colspan="4" class="soft">Connect StudentVUE below to see your grades.</td></tr>'}${s.classes.map(c => `<tr${(s.tests || []).some(x => x.name === c.name) ? ` data-class="${esc(c.name)}" title="Try a what-if in ${esc(c.name)}"` : ''}><th scope="row">${esc(c.name)}</th><td class="${c.slipping ? 'warn' : ''}" style="font-size:21px;font-weight:300">${c.grade.toFixed(1)}</td><td>${spark(c.trend, c.slipping)}</td><td class="soft">${esc(c.last)}</td></tr>`).join('')}</tbody></table></div>`, 'big c7', live.school ? '' : 'Sample')}
       ${plain('What if', whatIf(), 'big c5')}
       ${plain('This week', `<div class="scroll"><div style="display:grid;grid-template-columns:repeat(5,minmax(92px,1fr));gap:12px;min-width:510px;font-size:14px">${s.week.map(([day, ...list], i) => `<div style="border-top:2px solid ${i ? 'var(--line)' : 'var(--ice)'};padding-top:8px;display:flex;flex-direction:column;gap:7px"><b>${esc(day)}</b>${list.map(x => `<div class="${x[0] === '!' ? 'warn' : ''}">${esc(x.replace('!', ''))}</div>`).join('')}</div>`).join('')}</div></div>`, 'c7')}
@@ -265,7 +294,7 @@ const SCREENS = {
       plain('Hidden from Claude', `<p class="soft">Claude never sees these apps, or tabs with these names. Texts and passwords are always on the list. Notes your second brain made from texts have their own switch, under Second brain.</p><div class="people">${['Messages', 'WhatsApp', 'Password apps', 'Banking'].map(b => `<span class="fixed">${b}</span>`).join('')}${choices.blocked.map(b => `<button data-unblock="${esc(b)}" aria-label="Remove ${esc(b)}">${esc(b)} ×</button>`).join('')}<form data-form="block"><input id="block" placeholder="Add an app" aria-label="Add an app to hide"></form></div>`, ''),
       plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), ''))}</div></div>`; },
 };
-function draw(name) { const s = $(`[data-name=${name}]`); if (SCREENS[name]) { s.innerHTML = SCREENS[name](); all('.panel', s).forEach(p => sizes.observe(p)); if (name === 'school') grade(); if (name === 'alerts') all('input', s).forEach(i => i.classList.add('t')); } }
+function draw(name) { const s = $(`[data-name=${name}]`); if (SCREENS[name]) { s.innerHTML = SCREENS[name](); all('.panel', s).forEach(p => sizes.observe(p)); if (name === 'school' && onTab.school === 'overview') grade(); if (onTab[name]) partReady(onTab[name]); if (name === 'alerts') all('input', s).forEach(i => i.classList.add('t')); } }
 function redraw(name) { const at = $('.main', $(`[data-name=${name}]`))?.scrollTop, on = document.activeElement?.id; draw(name); all('.panel', $(`[data-name=${name}]`)).forEach(p => { frame(p); p.classList.add('on'); }); const m = $('.main', $(`[data-name=${name}]`)); if (m) m.scrollTop = at || 0; if (on) document.getElementById(on)?.focus(); place(); }
 // ---- the second brain
 let map, tree, mindSeen = null, playing = 0, mindMode = 'map'; const mindData = () => live.mind || (sample() ? (SAMPLE.mind ??= makeMind()) : null), dayName = d => new Date((d + .5) * 864e5).toLocaleDateString([], {month: 'long', day: 'numeric', year: 'numeric'});
@@ -437,6 +466,8 @@ const HEAR = {
   pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); if (live.talks.length) live.talks.at(-1).brain = live.turn.brain; live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
   step,
   did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
+  part(d) { (live.parts ??= {})[d.name] = d.data; const p = PARTS[d.name]; if (p && onTab[p.place] === d.name && screen === p.place) redrawPart(d.name); },
+  tab(name) { if (onTab[screen] !== undefined) { onTab[screen] = name; redraw(screen); } },
   mind(d) { live.mind = d; if (screen === 'mind') openMind(); },
   mind_pile(d) { live.mind_pile = d; if (screen === 'mind' && mindMode === 'tree') { tree?.flag(d.suggest.map(x => x.name)); mindSides(); } },
   mind_reading(text) { live.mind_reading = text; if (screen === 'mind' && mindMode === 'map' && !$('#mindfind')?.value) mindSides(); },
