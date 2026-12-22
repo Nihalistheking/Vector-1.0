@@ -265,6 +265,16 @@ class Session:
             if self._ready:  # the brain re-reads its instructions in the background, so you can keep talking
                 Thread(target=self._reread, name="reread", daemon=True).start()
 
+    def sound_like(self, voice: str, speed: float, sample: str = "") -> None:
+        """Changes the voice. Its stock phrases are said again in the new one."""
+        def go() -> None:
+            self.voice.settings.update(voice=voice, speed=speed)
+            if self.fill_after:
+                self._fillers = {words: self.voice.speak(words) for words in FILLERS}
+            if sample:
+                self.announce(sample)
+        Thread(target=go, name="voice", daemon=True).start()
+
     def nap(self, on: bool) -> None:
         """Lets the local brain sleep until it's needed, or wakes it up again."""
         self.brains.nap = on

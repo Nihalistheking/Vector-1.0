@@ -134,3 +134,9 @@ def test_what_it_remembers(tmp_path):
     assert n.facts() == ["Plays trumpet in the school band", "Prefers short answers"] and "- Prefers short answers" in n.for_brain()
     assert (tmp_path / "memory.md").stat().st_mode & 0o777 == 0o600
     assert n.forget("that I like jazz") == [] and n.forget("trumpet") == ["Plays trumpet in the school band"] and len(n.facts()) == 1
+
+
+def test_voice_and_key_choices_are_checked(tmp_path):
+    c = Choices(tmp_path / "c.json", SETTINGS)
+    assert c.now["voice"] == "bm_george" and c.set("voice", "bf_emma") and c.set("pace", "faster") and c.set("talk", "right_command")
+    for key, value in (("voice", "../evil"), ("pace", 3), ("talk", "caps_lock")): assert not c.set(key, value)

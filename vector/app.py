@@ -89,6 +89,7 @@ class VectorApp(F.NSObject):
         if self.brains.cloud:
             self.brains.cloud.on_limits = lambda _: AppHelper.callAfter(self.showClaude)
         ears = build("ears", s["ears"])
+        s["voice"].update(voice=self.choices.now["voice"], speed=self.pace())
         self.session = Session(s, self.bus, ears, build("voice", s["voice"]), self.brains, self.mic, self.player)
         self.wake = Wake(ears, self.session.woke, self.session.heard_request, self.session.gave_up,
                          busy=lambda: self.session.state in (SPEAKING, "loading") or (self.session.state == LISTENING and not self.session.woken))
@@ -123,8 +124,7 @@ class VectorApp(F.NSObject):
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
         for topic in ("caption", "heard", "said", "voice", "pick", "step", "progress", "mode"):
             self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
-        self.keys = Hotkeys(KeyLogic(s["keys"]["talk"], s["keys"]["stop"], self.session.talk_down, self.session.talk_up,
-                                     self.session.talk_abort, self.session.stop))
+        self.keys = Hotkeys(self.keyLogic())
         self.makeMenuBar()
         self.makeStatusMenu()
         self.askPermissions()
@@ -148,6 +148,14 @@ class VectorApp(F.NSObject):
         self.session.load()
         if (config.DATA / "ask_permissions").exists():
             Thread(target=self.askForEverything, daemon=True).start()
+
+    @objc.python_method
+    def pace(self) -> float:
+        return {"slower": .92, "normal": 1.05, "faster": 1.2}[self.choices.now["pace"]]
+
+    @objc.python_method
+    def keyLogic(self) -> KeyLogic:
+        return KeyLogic(self.choices.now["talk"], self.settings["keys"]["stop"], self.session.talk_down, self.session.talk_up, self.session.talk_abort, self.session.stop)
 
     # What happens to Vector.
     @objc.python_method
@@ -457,6 +465,10 @@ class VectorApp(F.NSObject):
                 self.setWake()
             elif key == "nap":
                 self.session.nap(value)
+            elif key in ("voice", "pace"):
+                self.session.sound_like(self.choices.now["voice"], self.pace(), "This is how I'll sound from now on.")
+            elif key == "talk":
+                self.keys.use(self.keyLogic())
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
 

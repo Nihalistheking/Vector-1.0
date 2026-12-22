@@ -82,7 +82,7 @@ def checks() -> Iterator[tuple[str, bool, str]]:
                 able.append(source.app)
             except Exception:
                 continue
-        return bool(able), " and ".join(able) or "Turn on Full Disk Access above"
+        return bool(able), " and ".join(able) or "Turn on Full Disk Access first"
 
     def seeing() -> tuple[bool, str]:
         return len(screen.picture(safety.BLOCKED_APPS)) > 5000, "Took a picture of the screen, then threw it away"

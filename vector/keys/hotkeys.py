@@ -25,6 +25,10 @@ class Hotkeys:
     def allowed(self) -> bool:
         return bool(Q.CGPreflightListenEventAccess())
 
+    def use(self, logic: KeyLogic) -> None:
+        """Switches to another talk key straight away."""
+        self._logic = logic
+
     def ask_permission(self) -> None:
         Q.CGRequestListenEventAccess()
 

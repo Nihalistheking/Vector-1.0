@@ -7,6 +7,10 @@ from pathlib import Path
 
 CORNERS = ("bottom_right", "bottom_left", "top_right", "top_left")
 BRAINS = ("auto", "local", "claude")
+VOICES = ("bm_george", "bm_daniel", "bm_fable", "bm_lewis", "bf_emma", "bf_isabella", "bf_alice", "bf_lily")
+PACES = ("slower", "normal", "faster")
+TALK_KEYS = ("right_option", "right_command", "right_control")
+LISTS = {"corner": CORNERS, "brain": BRAINS, "voice": VOICES, "pace": PACES, "talk": TALK_KEYS}
 
 
 def save_file(path: Path, data) -> None:
@@ -29,16 +33,14 @@ class Choices:
     def __init__(self, path: Path, settings: dict) -> None:
         self._path = path
         self.now = {"panels": True, "name": str(settings["brain"].get("call_you", "")).strip(), "use_name": True,
-                    "sounds": True, "calm": False, "wake": False, "nap": False, "mail": True, "brain": settings["brain"].get("active", "auto"), "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
+                    "sounds": True, "calm": False, "wake": False, "nap": False, "mail": True, "voice": settings.get("voice", {}).get("voice", VOICES[0]), "pace": "normal", "talk": settings.get("keys", {}).get("talk", TALK_KEYS[0]), "brain": settings["brain"].get("active", "auto"), "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
         for key, value in read_file(path, {}).items():
             if self._fits(key, value):
                 self.now[key] = value
 
     def _fits(self, key: str, value) -> bool:
-        if key == "corner":
-            return value in CORNERS
-        if key == "brain":
-            return value in BRAINS
+        if key in LISTS:
+            return value in LISTS[key]
         return key in self.now and type(value) is type(self.now[key]) and (key != "name" or len(value) <= 40)
 
     def set(self, key: str, value) -> bool:

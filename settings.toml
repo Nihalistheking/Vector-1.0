@@ -13,7 +13,8 @@ model = "models/parakeet-v2"
 [voice]
 engine = "kokoro"
 model = "models/kokoro"
-voice = "bm_george"        # British: bm_george, bm_daniel, bm_fable, bm_lewis, bf_emma, bf_isabella, bf_alice, bf_lily
+# The voice, how fast it talks and the talk key are under Controls in the app.
+voice = "bm_george"
 speed = 1.05
 volume = 2.0               # how loud its voice is, before your Mac's own volume
 
