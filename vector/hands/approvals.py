@@ -23,16 +23,20 @@ class Approvals:
         self._show, self._say, self._patience = show, say, patience
         self._lock = Lock()
         self.waiting: Question | None = None
+        self.elsewhere: Callable[[dict | None], None] | None = None  # set while you're talking to Vector from your phone
 
     def ask(self, text: str, detail: str = "") -> bool:
         """Blocks until you answer. Anything but a clear yes is a no."""
         with self._lock:  # one question at a time
             q = self.waiting = Question(text, detail)
-            self._show({"text": text, "detail": detail[:600]})
-            self._say(text)
+            question, elsewhere = {"text": text, "detail": detail[:600]}, self.elsewhere
+            self._show(question)
+            elsewhere(question) if elsewhere else self._say(text)  # you're on your phone, so it asks there, and the Mac stays quiet
             q.answered.wait(self._patience)
             self.waiting = None
             self._show(None)
+            if elsewhere:
+                elsewhere(None)
             return q.yes
 
     def answer(self, yes: bool) -> None:
