@@ -103,3 +103,16 @@ def test_documents_are_laid_out_properly(home):
     for part in ("<h1>Guide</h1>", "<b>key</b>", "<i>yield</i> &amp; more", "<ul><li>one</li><li>two</li></ul>", "<ol><li>first</li></ol>", "<th>A</th>", "<td>2</td>", "☐ do it"): assert part in page, part
     assert "<script>" not in page
     p = home / "Documents" / "g.docx"; files.write(str(p), "# Guide\n\nThe **key** idea is that 2 * 3 * 4 = 24."); assert p.read_bytes()[:2] == b"PK" and files.read(str(p)).split() == "Guide The key idea is that 2 * 3 * 4 = 24.".split()
+
+
+def test_selected_and_copied_words(window, monkeypatch):
+    h = hands(); monkeypatch.setattr(screen, "selection", lambda pid: "mitosis"); assert "mitosis" in h.do("selected_text")
+    monkeypatch.setattr(screen, "selection", lambda pid: ""); monkeypatch.setattr(screen, "copied", lambda: "from the clipboard"); assert "copied" in h.do("selected_text")
+    monkeypatch.setattr(screen, "copied", lambda: None); assert "left it alone" in h.do("selected_text")
+    monkeypatch.setattr(screen, "copied", lambda: "4242 4242 4242 4242"); assert "left it alone" in h.do("selected_text")
+
+
+def test_only_documents_are_opened(home, monkeypatch):
+    opened = []; monkeypatch.setattr(files.subprocess, "run", lambda c, **k: opened.append(c[-1])); h = hands(); d = home / "Documents"
+    (d / "x.command").write_text("rm"); (d / "tool").write_text("#!/bin/sh"); (d / "tool").chmod(0o755)
+    assert "Opened a.txt" in h.do("open_file", {"path": str(d / "a.txt")}) and "program" in h.do("open_file", {"path": str(d / "x.command")}) and "program" in h.do("open_file", {"path": str(d / "tool")}) and len(opened) == 1

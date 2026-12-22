@@ -35,6 +35,9 @@ class Brain(ABC):
         """Whether something, such as too little memory, is holding it back."""
         return False
 
+    def look_for_internet(self) -> None:
+        """Optional, for brains that need it: called as you start talking."""
+
     def start(self) -> None:
         """Load the brain. Returns once it can answer."""
 

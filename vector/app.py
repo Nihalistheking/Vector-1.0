@@ -73,6 +73,7 @@ class VectorApp(F.NSObject):
         self.hud = build("screen", s["screen"])
         self.hud.tell = self.told
         self.hud.start()
+        mac.watch_front()
         self.hud.hear("choices", self.choices.now)
         self.hud.hear("alerts", self.alerts.rules)
         self.hud.hear("memory", Notebook(config.DATA / "memory.md").facts())

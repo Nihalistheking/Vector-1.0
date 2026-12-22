@@ -13,6 +13,7 @@ from .pages import to_html
 
 HOME = Path.home()
 TEXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".py", ".java", ".js", ".ts", ".html", ".css", ".c", ".cpp", ".h", ".swift", ".toml", ".yaml", ".yml", ".xml", ".log", ".gradle", ".kt"}
+RUNS = {".app", ".command", ".sh", ".pkg", ".dmg", ".scpt", ".applescript", ".workflow", ".terminal", ".tool", ".jar", ".mobileconfig", ".webloc", ".inetloc", ".fileloc", ".url"}
 OFFICE = {".docx", ".doc", ".rtf", ".odt", ".pages"}
 
 
@@ -68,6 +69,17 @@ def read(path: str, most: int = 40_000) -> str:
     else:
         raise Trouble("That isn't a file I can read as words.")
     return text[:most] + (f"\n…(cut off here; the file has {len(text):,} characters)" if len(text) > most else "")
+
+
+def show(path: str) -> str:
+    """Opens it in its usual app. Programs and scripts aren't opened this way, only documents and folders."""
+    p = full(path)
+    if not p.exists():
+        raise Trouble(f"There's nothing at {short(p)}.")
+    if p.suffix.lower() in RUNS or (p.is_file() and p.stat().st_mode & 0o111 and not p.suffix):
+        raise Trouble("That's a program, not a document, so I won't open it that way.")
+    subprocess.run(["/usr/bin/open", str(p)], check=False, timeout=15)
+    return f"Opened {p.name}."
 
 
 def picture(path: str, most: int = 1600) -> bytes:

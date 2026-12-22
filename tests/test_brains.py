@@ -113,3 +113,12 @@ def test_claude_covers_while_qwen_is_slow_or_asleep(monkeypatch):
     state["slow"] = False; assert b.pick("Tell me a joke").brain is b.brains["local"]
     state["ready"] = False; b.cloud.reason = "Claude isn't signed in."; assert b.pick("Tell me a joke").brain is b.brains["local"], "nobody else can"
     assert not b.cloud_can_cover(); b.cloud.reason = None; assert b.cloud_can_cover()
+
+
+def test_offline_goes_local_and_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr("vector.brain.claude.LIMITS", tmp_path / "limits.json"); c = ClaudeBrain({"label": "Claude"}); c.signed_in = True
+    def down(*a, **k): raise OSError
+    monkeypatch.setattr("vector.brain.claude.socket.create_connection", down); c.look_for_internet(); time.sleep(.1); assert c.unavailable_reason() == "You're offline."
+    class Up: 
+        def close(self): pass
+    monkeypatch.setattr("vector.brain.claude.socket.create_connection", lambda *a, **k: Up()); c.look_for_internet(); time.sleep(.1); assert c.unavailable_reason() is None

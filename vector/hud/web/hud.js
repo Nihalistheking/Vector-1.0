@@ -42,7 +42,7 @@ const dial = (v, label, warn) => `<div><svg viewBox="0 0 64 64" role="img" aria-
 const span = left => left < 60 ? `${left}<small>min</small>` : `${left / 60 | 0}<small>h</small> ${left % 60}<small>min</small>`;
 const spark = (v, warn) => { const lo = Math.min(...v), hi = Math.max(...v), at = v.map((y, i) => `${i / (v.length - 1) * 88 + 1},${20 - (y - lo) / (hi - lo || 1) * 17}`); return `<svg viewBox="0 0 92 23" width="92" height="23" role="img" aria-label="${warn ? 'Going down' : 'Going up'}"><polyline points="${at.join(' ')}" fill="none" stroke="var(--${warn ? 'warn' : 'ice'})" stroke-width="1.8"/><circle cx="${at.at(-1).split(',')[0]}" cy="${at.at(-1).split(',')[1]}" r="2.6" fill="var(--${warn ? 'warn' : 'ice'})"/></svg>`; };
 const arcs = s => `<svg class="arcs" viewBox="0 0 262 196" role="img" aria-label="${esc(s.classes.map(c => `${c.name} ${c.grade}`).join(', '))}">${s.classes.slice(0, 5).map((c, i) => { const r = 92 - i * 16, ring = `cx="160" cy="98" r="${r}" pathLength="100" stroke-width="7" transform="rotate(-90 160 98)"`; return `<circle class="t" ${ring} stroke-dasharray="75 100"/><circle class="g${c.slipping ? ' w' : ''}" ${ring} stroke-dasharray="${c.grade * .75} 100"/><text class="lb" x="152" y="${98 - r + 5}">${esc(c.name)} <tspan font-weight="600">${c.grade.toFixed(1)}</tspan></text>`; }).join('')}<text x="160" y="103" text-anchor="middle" font-size="24" font-weight="200">${esc(s.gpa)}</text><text x="160" y="119" text-anchor="middle" font-size="13" style="fill:var(--soft)">GPA</text></svg>`;
-const steps = list => `<ol class="steps">${list.map(s => `<li class="${s.did ? 'did' : s.doing ? 'doing' : ''}">${esc(s.what)}<span>${esc(s.took || '')}</span></li>`).join('')}</ol>`;
+const steps = list => `<ol class="steps">${list.length > 7 ? `<li class="did">${list.length - 6} earlier steps</li>` : ''}${(list.length > 7 ? list.slice(-6) : list).map(s => `<li class="${s.did ? 'did' : s.doing ? 'doing' : ''}">${esc(s.what)}<span>${esc(s.took || '')}</span></li>`).join('')}</ol>`;
 
 // ---- panels
 const PANELS = {
@@ -295,10 +295,17 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.go) go(d.go); else if (d.ask) tell('ask', d.ask); else if ('later' in d) { live.later = true; layout(); } else if (d.tell) tell(d.tell, d.tell === 'answer' ? 'yes' in d : d.value); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
 });
+// Panels lead to their own page, and typing anywhere starts a question
+const LEADS = {school: 'school', job: 'activity', talks: 'activity', messages: 'alerts', today: 'alerts'}; let asked = '';
+document.addEventListener('click', e => { const p = e.target.closest('.side .panel'); if (p && !e.target.closest('button,input,a') && LEADS[p.id.slice(2)] && !getSelection().toString()) go(LEADS[p.id.slice(2)]); });
+document.addEventListener('keydown', e => {
+  const box = $('#ask'), typing = e.target.closest?.('input,select,textarea'); if (screen !== 'home') return;
+  if (!typing && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) box.focus(); else if (e.target === box && e.key === 'ArrowUp' && asked && !box.value) { e.preventDefault(); box.value = asked; box.setSelectionRange(asked.length, asked.length); }
+});
 document.addEventListener('change', e => { const d = e.target.dataset; if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
 document.addEventListener('input', e => { if (e.target.id === 'score') grade(); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.act === 'person') { e.preventDefault(); act(e.target, e.target.value); } });
-document.addEventListener('submit', e => { e.preventDefault(); const kind = e.target.dataset.form; if (kind) return FORMS[kind](e.target); const i = $('input', e.target), v = i.value.trim(); if (v) { i.value = ''; tell('ask', v); } });
+document.addEventListener('submit', e => { e.preventDefault(); const kind = e.target.dataset.form; if (kind) return FORMS[kind](e.target); const i = $('input', e.target), v = i.value.trim(); if (v) { asked = v; i.value = ''; tell('ask', v); } });
 let holding = false; const hold = on => { if (on !== holding) { holding = on; tell('talk', on); } }, core = $('#core');
 core.addEventListener('pointerdown', e => { e.preventDefault(); core.setPointerCapture(e.pointerId); hold(true); }); for (const n of ['pointerup', 'pointercancel']) core.addEventListener(n, () => hold(false));
 const typing = e => e.target.closest?.('input,select,textarea,[role=switch],nav button,.main button,form button');
@@ -309,7 +316,8 @@ const READY = {ears: 'Hearing', voice: 'Voice', brain: 'Qwen4'}, ready = {};
 function hints() {
   const h = clock().getHours(), box = $('.hints'); if (!box) return;
   if (!booted) { box.className = 'hints boot'; box.innerHTML = Object.entries(READY).map(([k, v]) => `<span class="${ready[k] || !bridge ? 'up' : ''}">${v}</span>`).join(''); return; }
-  const list = !bridge ? pretend.asks.slice(0, 2) : [data('today')?.length ? 'What’s next today?' : h < 12 ? 'Give me a fun fact to start the day' : 'Explain something in one minute', h < 16 ? 'Quiz me on vocabulary' : 'Help me plan my homework', h > 20 ? 'Tell me something calming' : 'What’s 18% of 250?'];
+  const day = clock().getDate(), pool = h < 11 ? ['Brief me', 'What’s next today?', 'Any new emails?', 'What’s the weather like today?'] : h < 17 ? ['What’s next?', 'Tidy my Downloads folder', 'Set a timer for 25 minutes', 'Explain what I selected', 'What’s on my screen?'] : h < 21 ? ['What’s due tomorrow?', 'Quiz me on something from class', 'Make a study guide from my notes', 'Help me plan my homework'] : ['What’s first tomorrow?', 'Remind me tomorrow at 7 to pack my bag', 'Tell me something calming'];
+  const list = !bridge ? pretend.asks.slice(0, 2) : [0, 1, 2].map(i => pool[(day + i) % pool.length]);
   box.className = 'hints'; box.innerHTML = list.map(q => `<button data-ask="${esc(q)}">${esc(q)}</button>`).join('');
 }
 function bend() {

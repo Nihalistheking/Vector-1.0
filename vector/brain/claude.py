@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import socket
 import subprocess
 import time
 import warnings
@@ -64,16 +65,29 @@ class ClaudeBrain(Brain):
         self.hands = None                  # what it can do on this Mac (see vector/hands)
         self.connections = connections.Connections()
         self._connected_at = -1e9
+        self._offline_at = -1e9
         self.on_limits = lambda limits: None
 
     # Whether it can be used.
     def unavailable_reason(self) -> str | None:
         if self.signed_in is False:
             return "Claude isn't signed in."
+        if time.monotonic() - self._offline_at < 20:
+            return "You're offline."
         tight = self.tightest()
         if tight and tight["left"] < self.keep_back:
             return f"Claude is nearly used up until {tight['until']}."
         return None
+
+    def look_for_internet(self) -> None:
+        """Called as you start talking, so it already knows by the time you finish."""
+        def go() -> None:
+            try:
+                socket.create_connection(("api.anthropic.com", 443), timeout=2).close()
+                self._offline_at = -1e9
+            except OSError:
+                self._offline_at = time.monotonic()
+        Thread(target=go, name="internet", daemon=True).start()
 
     def tightest(self) -> dict | None:
         """The window with the least left: the last five hours, or this week."""
@@ -451,7 +465,7 @@ def _program() -> Path:
 def _blanks(connected: bool = False) -> dict[str, str]:
     """Makes sure only your plan's sign-in is used, never a key left lying around in the environment."""
     found = {k: "" for k in os.environ if re.match(r"ANTHROPIC_|CLAUDE", k)}
-    return {**found, "DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "MCP_TOOL_TIMEOUT": "3600000", "ENABLE_CLAUDEAI_MCP_SERVERS": "true" if connected else "false"}
+    return {**found, "DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "MCP_TOOL_TIMEOUT": "3600000", "CLAUDE_CODE_MAX_RETRIES": "2", "API_TIMEOUT_MS": "45000", "ENABLE_CLAUDEAI_MCP_SERVERS": "true" if connected else "false"}
 
 
 def _clean_env() -> dict[str, str]:

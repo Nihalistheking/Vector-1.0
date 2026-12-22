@@ -82,8 +82,23 @@ def open_site(url: str) -> str:
     return f"Opened {re.sub(r'^https?://(?:www[.])?', '', url).split('/')[0]}."
 
 
+ME = "local.vector.assistant"
+_before_me: list = []  # the app you were in before Vector's own window
+
+
+def watch_front() -> None:
+    """Remembers which app you were in, so "what's on my screen" means that one, even when you ask from Vector's window."""
+    def switched(note) -> None:
+        app = note.userInfo()[A.NSWorkspaceApplicationKey]
+        if str(app.bundleIdentifier() or "") != ME:
+            _before_me[:] = [app]
+    A.NSWorkspace.sharedWorkspace().notificationCenter().addObserverForName_object_queue_usingBlock_(A.NSWorkspaceDidActivateApplicationNotification, None, None, switched)
+
+
 def front() -> dict:
     app = A.NSWorkspace.sharedWorkspace().frontmostApplication()
+    if app and str(app.bundleIdentifier() or "") == ME and _before_me and not _before_me[0].isTerminated():
+        app = _before_me[0]
     return {"app": str(app.localizedName() or ""), "pid": app.processIdentifier(), "bundle": str(app.bundleIdentifier() or "")} if app else {"app": "", "pid": 0, "bundle": ""}
 
 

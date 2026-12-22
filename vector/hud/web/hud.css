@@ -114,7 +114,8 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .side .panel.busy.on{transform:translateZ(48px)}
 .side .panel.busy>.bg{background-color:rgba(20,96,130,.32)}
 .listening .side .panel.on{opacity:.5;transform:translateZ(-55px)}
-.side .panel.on:hover{transform:translateZ(26px)}
+.side .panel.on:hover{transform:translateZ(26px)}.side :is(#p-school,#p-job,#p-talks,#p-messages,#p-today){cursor:pointer}
+.words,.talk{-webkit-user-select:text;user-select:text}
 
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.row>:last-child{text-align:right;white-space:nowrap}
 .row>button{flex:none}

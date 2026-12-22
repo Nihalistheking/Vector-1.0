@@ -240,6 +240,8 @@ class Session:
         else:
             self._interrupt()
         self.woken = False
+        if self.brains.cloud:
+            self.brains.cloud.look_for_internet()
         self._pressed_at = time.monotonic()
         self.player.close()
         self._set(LISTENING)

@@ -127,6 +127,20 @@ def read(most: int = 9_000, seconds: float = 4, pid: int = 0) -> View:
     return view
 
 
+def selection(pid: int) -> str:
+    """The words you've highlighted in that app, if any."""
+    focused = _get(AX.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+    return str(_get(focused, "AXSelectedText") or "").strip() if focused is not None else ""
+
+
+def copied() -> str | None:
+    """The words you last copied. Password managers mark what they copy as secret, and that's never read."""
+    board = A.NSPasteboard.generalPasteboard()
+    if any("Concealed" in str(t) or "password" in str(t).lower() for t in board.types() or []):
+        return None
+    return str(board.stringForType_(A.NSPasteboardTypeString) or "").strip()
+
+
 def press(thing: Thing) -> None:
     error = AX.AXUIElementPerformAction(thing.element, "AXPress")
     if error:
