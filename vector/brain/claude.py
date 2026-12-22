@@ -415,7 +415,7 @@ class ClaudeBrain(Brain):
                         self.connections.noticed(*using[block.tool_use_id], str(block.content))
             elif isinstance(m, RateLimitEvent):
                 self._note_limits(m.rate_limit_info.raw)
-            elif isinstance(m, ResultMessage) and m.is_error:
+            elif isinstance(m, ResultMessage) and m.is_error and not line.gate.shut():  # being interrupted isn't a problem
                 log.warning("Claude couldn't answer: %s", (m.result or m.subtype)[:300])
                 await self._close(effort)  # after some errors, the rest of that conversation would fail too
                 raise BrainError(friendly(m.result or ""))
