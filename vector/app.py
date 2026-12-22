@@ -1,6 +1,7 @@
 """Plugs the modules together and runs the Mac side: windows, menus, permissions and timers."""
 from __future__ import annotations
 
+import faulthandler
 import logging
 import re
 import signal
@@ -56,7 +57,9 @@ def set_up_logs() -> None:
 
 
 def every(seconds: float, do) -> F.NSTimer:
-    return F.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(seconds, True, do)
+    def tick(timer) -> None:  # returns nothing, which is what macOS needs from a callback
+        do(timer)
+    return F.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(seconds, True, tick)
 
 
 class VectorApp(F.NSObject):
@@ -662,6 +665,7 @@ class VectorApp(F.NSObject):
 
 def main() -> None:
     set_up_logs()
+    faulthandler.enable(open(config.ROOT / "logs" / "crash.log", "a"))  # if Vector ever stops dead, this says where
     app = A.NSApplication.sharedApplication()
     app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
     delegate = VectorApp.alloc().init()

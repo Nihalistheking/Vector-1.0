@@ -26,7 +26,7 @@ class Day:
         self.store = EK.EKEventStore.alloc().init()
         self.items: list[dict] | None = None  # the next week, or None if you haven't allowed it
         F.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
-            EK.EKEventStoreChangedNotification, self.store, None, lambda _: changed())
+            EK.EKEventStoreChangedNotification, self.store, None, lambda _: changed() and None)
 
     @staticmethod
     def allowed() -> tuple[bool, bool]:
@@ -58,7 +58,12 @@ class Day:
     def _reminders(self, start: datetime, end: datetime) -> list[dict]:
         wanted = self.store.predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(None, _date(end), None)
         done, got = Event(), []
-        self.store.fetchRemindersMatchingPredicate_completion_(wanted, lambda found: (got.extend(found or []), done.set()))
+
+        def finished(found) -> None:  # must return nothing: macOS stops the whole app if a callback hands something back
+            got.extend(found or [])
+            done.set()
+
+        self.store.fetchRemindersMatchingPredicate_completion_(wanted, finished)
         done.wait(8)
         out = []
         for r in got:

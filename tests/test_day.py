@@ -27,3 +27,13 @@ def test_notes_are_only_added_when_they_matter():
     f = Facts(); f.add(ABOUT_YOUR_DAY, "Calendar", lambda: "Today: Robotics")
     for q in ("What do I have today?", "Am I free on Friday?", "What's next?", "any plans this weekend"): assert "Robotics" in f(q), q
     for q in ("Why is the sky blue?", "Explain photosynthesis"): assert f(q) == "", q
+
+
+def test_callbacks_hand_nothing_back_to_macos():
+    """macOS stops the whole app if a callback returns something, so none of ours may be a lambda with a value."""
+    import re
+    from pathlib import Path
+    for file in (Path(__file__).parents[1] / "vector").rglob("*.py"):
+        for line in file.read_text().splitlines():
+            if re.search(r"(usingBlock_|_block_|[cC]ompletion(?:Handler)?_)\(.*lambda", line):
+                assert re.search(r"lambda ok: log\.|and None\)", line), f"{file.name}: {line.strip()[:120]}"

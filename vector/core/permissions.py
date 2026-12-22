@@ -41,7 +41,12 @@ def _code(four: bytes) -> ctypes.c_uint32:
 
 
 def may_control(bundle: str, ask: bool = False) -> bool:
-    """Whether Vector may work in another app. Asking waits for your answer, so never do it on the main thread."""
+    """Whether Vector may work in another app. Asking waits for your answer, so never do it on the main thread.
+
+    macOS never answers at all about an app that isn't open, so that counts as a no.
+    """
+    if not A.NSRunningApplication.runningApplicationsWithBundleIdentifier_(bundle):
+        return False
     target, name = _Target(), bundle.encode()
     _EVENTS.AECreateDesc(_code(b"bund"), name, ctypes.c_long(len(name)), ctypes.byref(target))
     try:
@@ -69,7 +74,7 @@ class Permission:
 
 
 def _wait(start: Callable) -> Callable[[Event], object]:
-    return lambda done: start(lambda *_: done.set())
+    return lambda done: start(lambda *_: done.set())  # set() returns nothing, which is what macOS needs
 
 
 def _store():

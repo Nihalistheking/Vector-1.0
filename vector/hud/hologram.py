@@ -13,7 +13,9 @@ TALKING = {"listening", "thinking", "speaking"}
 
 
 def after(seconds: float, do) -> F.NSTimer:
-    return F.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(seconds, False, lambda _: do())
+    def tick(timer) -> None:
+        do()
+    return F.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(seconds, False, tick)
 
 
 def floating(size) -> A.NSPanel:

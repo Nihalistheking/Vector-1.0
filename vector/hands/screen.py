@@ -6,6 +6,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+import AppKit as A
 import ApplicationServices as AX
 import Quartz as Q
 
@@ -58,27 +59,35 @@ def _words(element) -> str:
     return ""
 
 
-def peek() -> View:
+def _window(app):
+    """The app's front window. Some apps answer with themselves instead, so this checks that it really is a window."""
+    for found in (_get(app, "AXFocusedWindow"), _get(app, "AXMainWindow"), *(_get(app, "AXWindows") or [])):
+        if found is not None and _get(found, "AXRole") in ("AXWindow", "AXSheet"):
+            return found
+    return None
+
+
+def peek(pid: int = 0) -> View:
     """Which window is in front, without reading what's in it. Enough for the safety check to decide first."""
-    now = front()
+    now = front() if not pid else {"app": str(A.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid).localizedName()), "pid": pid}
     view = View(app=now["app"], pid=now["pid"])
     if AX.AXIsProcessTrusted() and now["pid"]:
-        window = _get(AX.AXUIElementCreateApplication(now["pid"]), "AXFocusedWindow")
+        window = _window(AX.AXUIElementCreateApplication(now["pid"]))
         if window is not None:
             view.title = str(_get(window, "AXTitle") or "")[:200]
             view.url = str(_get(window, "AXDocument") or "")[:300]
     return view
 
 
-def read(most: int = 9_000, seconds: float = 4) -> View:
+def read(most: int = 9_000, seconds: float = 4, pid: int = 0) -> View:
     """Everything a screen reader would say about the window in front, with a number for each thing you can press or type in."""
     if not AX.AXIsProcessTrusted():
         raise Trouble("I need the Accessibility permission to read the screen.")
-    view = peek()
+    view = peek(pid)
     app = AX.AXUIElementCreateApplication(view.pid)
     if "Chrome" in view.app or "Edge" in view.app or "Arc" in view.app:
         AX.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)  # Chrome only describes pages when asked
-    window = _get(app, "AXFocusedWindow") or _get(app, "AXMainWindow")
+    window = _window(app)
     if window is None:
         raise Trouble(f"{view.app or 'That app'} has no window open.")
     lines: list[str] = []
@@ -148,18 +157,23 @@ def keys(combo: str, pid: int) -> None:
 
 def picture(blocked: tuple[str, ...], width: int = 1400) -> bytes:
     """A picture of the screen you're on, as a JPEG, with blocked apps, bank pages and Vector itself left out."""
-    import AppKit as A
     import ScreenCaptureKit as SC
     from threading import Event
     if not Q.CGPreflightScreenCaptureAccess():
         raise Trouble("I need the Screen Recording permission to see the screen.")
     ready, found = Event(), []
-    SC.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
-        False, True, lambda content, error: (found.append((content, error)), ready.set()))
+
+    def listed(content, error) -> None:  # callbacks must return nothing, or macOS stops the whole app
+        found.append((content, error))
+        ready.set()
+
+    SC.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(False, True, listed)
     if not ready.wait(8) or not found[0][0]:
         raise Trouble("I couldn't see the screen just now.")
     content = found[0][0]
     here = A.NSScreen.mainScreen().deviceDescription()["NSScreenNumber"]
+    if not content.displays():
+        raise Trouble("I can't see the screen while it's turned off.")
     display = next((d for d in content.displays() if d.displayID() == here), content.displays()[0])
     names = {b.lower() for b in blocked} | {"vector"}
     hidden = [w for w in content.windows() if w.owningApplication() and (str(w.owningApplication().applicationName() or "").lower() in names or is_bank(str(w.title() or "")))]
@@ -169,7 +183,12 @@ def picture(blocked: tuple[str, ...], width: int = 1400) -> bytes:
     config.setShowsCursor_(False)
     what = SC.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, hidden)
     done, got = Event(), []
-    SC.SCScreenshotManager.captureImageWithFilter_configuration_completionHandler_(what, config, lambda image, error: (got.append((image, error)), done.set()))
+
+    def taken(image, error) -> None:
+        got.append((image, error))
+        done.set()
+
+    SC.SCScreenshotManager.captureImageWithFilter_configuration_completionHandler_(what, config, taken)
     if not done.wait(8) or not got[0][0]:
         raise Trouble("I couldn't take that picture.")
     rep = A.NSBitmapImageRep.alloc().initWithCGImage_(got[0][0])
