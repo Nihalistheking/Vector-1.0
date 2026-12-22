@@ -18,6 +18,8 @@ SHAPE = {"type": "object", "required": ["summary", "branch", "notes"], "properti
 
 HOW = f"""You keep a second brain for one person: short notes about their life, school, projects, people and interests, linked together. You'll get one thing from their Mac. Write down what they'd be glad to have a year from now.
 
+Call the person it belongs to “you”, never “the person” or “the user”.
+
 summary: one plain sentence saying what this thing is.
 branch: the part of their life it belongs to. Use one from the list if any fits.
 notes: only what's worth keeping, and often that's none or one.

@@ -44,6 +44,7 @@ from .hud import login
 from .mind.mind import Mind
 from .mind.reader import Reader
 from .mind.recall import recall
+from .mind.takeout import Takeout, fits as is_takeout
 from .mind.sources import MacFiles, YourCalendar, YourTalks, YourTexts
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
@@ -122,7 +123,8 @@ class VectorApp(F.NSObject):
         names = Names()
         self.inbox = Inbox([Messages(name_for=names), WhatsApp()], lambda x: AppHelper.callAfter(self.notify, x["who"], x["app"], x["text"]))
         self.hands.mind = self.mind
-        self.reader = Reader(self.mind, config.DATA / "brain", [YourTalks(config.DATA / "brain" / ".talks"), YourCalendar(self.day), MacFiles(Path.home(), permissions.can_read_protected_files, (config.ROOT,)), YourTexts(self.inbox.sources[0])],
+        self.takeout = Takeout(config.DATA / "brain")
+        self.reader = Reader(self.mind, config.DATA / "brain", [YourTalks(config.DATA / "brain" / ".talks"), YourCalendar(self.day), MacFiles(Path.home(), permissions.can_read_protected_files, (config.ROOT,)), YourTexts(self.inbox.sources[0]), self.takeout],
                              self.askLocal, self.youAreAway, lambda state: AppHelper.callAfter(self.showReading, state), self.session.reread)
         self.session.approvals, self.session.notebook = self.approvals, self.notebook
         if self.brains.cloud:
@@ -303,6 +305,7 @@ class VectorApp(F.NSObject):
                     keychain.save(which, {**saved, "stopped": str(e)})
                     self.schoolSays[which] = str(e)
                 except school.SchoolTrouble as e:
+                    log.info("%s didn't work: %s", which.capitalize(), e)
                     self.schoolSays[which] = str(e)
                 except Exception:
                     log.exception("Couldn't read %s", which)
@@ -447,6 +450,9 @@ class VectorApp(F.NSObject):
             self.courses, self.assignments = (None, self.assignments) if value == "studentvue" else (self.courses, None)
             self.readSchool()
         elif what == "dropped" and isinstance(value, list):
+            if exports := [p for p in value[:8] if is_takeout(p) and safety.file("read", p)]:
+                Thread(target=self.addGoogle, args=(exports,), daemon=True).start()
+                return
             good = [p for p in value[:8] if safety.file("read", p)]
             if good:
                 self.dropped = (time.monotonic(), good)
@@ -480,6 +486,8 @@ class VectorApp(F.NSObject):
         elif what == "mind_restore":
             self.mind.restore([str(v) for v in (value if isinstance(value, list) else [value])][:200])
             self.showMind()
+        elif what == "open_brain":
+            A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.DATA / "brain")))
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -533,6 +541,21 @@ class VectorApp(F.NSObject):
         log.info("Your second brain has %d notes", len(self.mind))
         Thread(target=self.watchNotes, name="notes", daemon=True).start()
         self.reader.run(lambda: self.choices.now["big_read"])
+
+    @objc.python_method
+    def addGoogle(self, exports: list[str]) -> None:
+        """A Google Takeout you dropped on the window. The mail and calendars are sorted now, and Qwen4 reads it all while you're away."""
+        self.bus.send("caption", "Sorting through your Google files. This can take a few minutes.")
+        total = {"documents": 0, "emails": 0, "events": 0}
+        for path in exports:
+            try:
+                for k, n in self.takeout.add(path).items():
+                    total[k] += n
+            except Exception:
+                log.exception("Couldn't read a Google export")
+                self.bus.send("caption", "I couldn't open that Google export. Try downloading it again.")
+                return
+        self.session.announce(f"Got it. That's {total['documents']} documents, {total['emails']} emails you sent and {total['events']} calendar events. I'll read them while you're away.")
 
     @objc.python_method
     def watchNotes(self) -> None:

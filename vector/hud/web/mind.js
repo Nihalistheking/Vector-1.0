@@ -111,15 +111,15 @@ function MindMap(canvas, text, on = {}) {
     on.pick?.(n || null);
   }
   let hold = null;
-  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); hold = {x: e.clientX, y: e.clientY, at: {...goal}, far: 0, vx: 0, vy: 0, t: e.timeStamp}; });
-  canvas.addEventListener('pointermove', e => {
+  canvas.addEventListener('pointerdown', e => { if (!running) return; canvas.setPointerCapture(e.pointerId); hold = {x: e.clientX, y: e.clientY, at: {...goal}, far: 0, vx: 0, vy: 0, t: e.timeStamp}; });
+  canvas.addEventListener('pointermove', e => { if (!running) return;
     const b = canvas.getBoundingClientRect(); tilt.x = still ? 0 : e.clientX / innerWidth * 2 - 1; tilt.y = still ? 0 : e.clientY / innerHeight * 2 - 1; lively = performance.now();
     if (hold) { const dx = e.clientX - hold.x, dy = e.clientY - hold.y, t = Math.max(1, e.timeStamp - hold.t); hold.far = Math.max(hold.far, Math.hypot(dx, dy)); hold.vx = e.movementX / t; hold.vy = e.movementY / t; hold.t = e.timeStamp; if (hold.far > 4) { goal.x = hold.at.x - dx / cam.zoom; goal.y = hold.at.y - dy / cam.zoom; glide = 22; canvas.style.cursor = 'grabbing'; } return; }
     const i = under(e.clientX - b.left, e.clientY - b.top); canvas.style.cursor = i >= 0 ? 'pointer' : 'grab'; if (i !== hovered && picked < 0) { hovered = i; restate(); }
   });
   canvas.addEventListener('pointerup', e => { const h = hold; hold = null; if (!h) return; if (h.far > 4) { goal.x -= h.vx * 170 / cam.zoom; goal.y -= h.vy * 170 / cam.zoom; glide = 5; canvas.style.cursor = 'grab'; return; } const b = canvas.getBoundingClientRect(), i = under(e.clientX - b.left, e.clientY - b.top); if (i >= 0 && i === picked) on.open?.(nodes[i]); else pick(i >= 0 ? i : -1, i >= 0); });
   canvas.addEventListener('pointerleave', () => { if (hovered >= 0 && picked < 0) { hovered = -1; restate(); } });
-  canvas.addEventListener('wheel', e => { e.preventDefault(); const b = canvas.getBoundingClientRect(), z = Math.max(.12, Math.min(14, goal.zoom * Math.exp(-e.deltaY * (e.ctrlKey ? .011 : e.deltaMode ? .05 : .0022)))), px = e.clientX - b.left - W / 2, py = e.clientY - b.top - H / 2; goal.x += px / goal.zoom - px / z; goal.y += py / goal.zoom - py / z; goal.zoom = z; glide = 12; lively = performance.now(); }, {passive: false});
+  canvas.addEventListener('wheel', e => { e.preventDefault(); if (!running) return; const b = canvas.getBoundingClientRect(), z = Math.max(.12, Math.min(14, goal.zoom * Math.exp(-e.deltaY * (e.ctrlKey ? .011 : e.deltaMode ? .05 : .0022)))), px = e.clientX - b.left - W / 2, py = e.clientY - b.top - H / 2; goal.x += px / goal.zoom - px / z; goal.y += py / goal.zoom - py / z; goal.zoom = z; glide = 12; lively = performance.now(); }, {passive: false});
 
   // ---- names, as many as fit without touching
   function names() {
@@ -159,6 +159,58 @@ function MindMap(canvas, text, on = {}) {
     room(r) { Object.assign(room, r); moved = true; }, until(day) { limit = day; restate(); }, hide(set) { away = set; if (picked >= 0 && set.has(nodes[picked].branch)) pick(-1); restate(); }, zoom(by) { aim(goal.x + (room.left - room.right) / 2 / goal.zoom, goal.y + (room.top - room.bottom) / 2 / goal.zoom, goal.zoom * by, 7); },
     mark(ids) { const had = !!matches; matches = ids && ids.length ? new Set(ids) : null; if (matches && picked >= 0) { picked = -1; on.pick?.(null); } restate(); if (matches) fit(false, matches); else if (had) fit(); },
     find(q) { const words = plain(q).split(/\s+/).filter(Boolean); if (!words.length) return []; return nodes.filter(n => n.i && !away.has(n.branch) && words.every(w => plain(n.name).includes(w))).sort((a, b) => plain(a.name).indexOf(words[0]) - plain(b.name).indexOf(words[0]) || a.level - b.level || b.deg - a.deg).slice(0, 40); },
-    start() { if (!running) { running = true; last = performance.now(); lively = last; frame = requestAnimationFrame(step); } }, stop() { running = false; cancelAnimationFrame(frame); pen.clearRect(0, 0, W, H); }, again() { born = still ? 1 : 0; lively = performance.now(); },
+    start() { if (!running) { running = true; last = performance.now(); lively = last; frame = requestAnimationFrame(step); } }, stop() { running = false; cancelAnimationFrame(frame); pen.clearRect(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); W = 0; }, get running() { return running; }, again() { born = still ? 1 : 0; lively = performance.now(); },
   };
+}
+
+// The same notes as timelines: one glowing tree, a branch for each part of your life, old at the trunk and new at the tips.
+// Drag across a branch to cut it. A cut branch burns away to embers and waits in the pruned pile.
+function MindTree(stage, canvas, on = {}) {
+  const pen = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches, room = {left: 0, right: 0, top: 70, bottom: 150};
+  let W = 0, H = 0, ratio = 1, strands = [], running = false, frame = 0, last = 0, T = 0, grown = 0, hover = null, chosen = null, slash = null, embers = [], burning = null, base = [0, 0], flagged = new Set();
+  const mix = (a, b, t) => a + (b - a) * t, ease = t => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3), hash = s => { let h = 7; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000; };
+  function load(d) {
+    const by = {}; d.nodes.forEach((n, i) => { if (n.branch && n.kind !== 'branch') (by[n.branch] ??= []).push({...n, i}); }); const days = d.nodes.map(n => n.day).filter(Boolean), lo = Math.min(...days), hi = Math.max(...days), kept = chosen?.name;
+    strands = Object.entries(by).sort((a, b) => b[1].length - a[1].length).map(([name, notes], k) => ({name, k, seed: hash(name), notes: notes.sort((a, b) => a.day - b.day).slice(-260).map(n => ({...n, t: .36 + .61 * (n.day - lo) / Math.max(1, hi - lo), off: (hash(n.name) - .5) * 2})), count: notes.length, fibers: Math.min(8, 2 + Math.round(Math.sqrt(notes.length) * .55)), big: notes.filter(n => ['topic', 'class', 'project'].includes(n.kind)).slice(-4).map(n => n.name)}));
+    chosen = strands.find(s => s.name === kept) || null; place();
+  }
+  function place() {
+    if (!W) return; const x0 = room.left, x1 = W - room.right, cx = (x0 + x1) / 2, top = room.top + 26, foot = H - room.bottom - 8, wide = (x1 - x0) / 2 - 86; base = [cx, foot]; const rows = Math.ceil((strands.length - 1) / 2) || 1;
+    strands.forEach((s, i) => { if (!i) { s.tip = [cx, top]; s.side = 0; } else { const side = i % 2 ? 1 : -1, r = Math.floor((i - 1) / 2), v = (r + .7) / (rows + .35); s.side = side; s.tip = [cx + side * wide * (.40 + .60 * Math.sin(Math.min(1, v * 1.05) * Math.PI * .78 + .25)), top + 10 + v * (foot - top) * .80 + (side < 0 ? 14 : 0)]; }
+      const [x, y] = s.tip, lift = foot - y, gather = (i - strands.length / 2) * 1.7; s.way = [[cx + gather, foot], [cx + gather * .5, foot - lift * .62 - 30], [mix(cx, x, .30), y + lift * .02 - 8], [x, y]]; });
+  }
+  function along(s, t, f = 0) {
+    const [a, b, c, d] = s.way, u = 1 - t, sway = still ? 0 : Math.sin(T * .55 + s.seed * 9 + t * 3.4) * t * t * 7, x = u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0], y = u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1];
+    const dx = 3 * u * u * (b[0] - a[0]) + 6 * u * t * (c[0] - b[0]) + 3 * t * t * (d[0] - c[0]), dy = 3 * u * u * (b[1] - a[1]) + 6 * u * t * (c[1] - b[1]) + 3 * t * t * (d[1] - c[1]), n = Math.hypot(dx, dy) || 1, out = f * (1.2 + 9 * Math.sin(Math.min(1, t * 1.05) * Math.PI) * (.5 + .5 * Math.sin(f * 2.1 + s.seed * 7 + t * 5 + T * .25))) + sway; return [x - dy / n * out, y + dx / n * out];
+  }
+  const blend = (a, warm) => warm ? `rgba(255,${150 + 40 * warm | 0},${60 + 40 * (1 - warm) | 0},${a})` : `rgba(120,218,255,${a})`;
+  function draw() {
+    pen.setTransform(ratio, 0, 0, ratio, 0, 0); pen.clearRect(0, 0, W, H); pen.globalCompositeOperation = 'lighter'; const g = ease(grown), glow = pen.createRadialGradient(base[0], base[1], 0, base[0], base[1], 230); glow.addColorStop(0, 'rgba(90,205,255,.34)'); glow.addColorStop(1, 'rgba(20,90,140,0)'); pen.fillStyle = glow; pen.fillRect(base[0] - 230, base[1] - 230, 460, 460); pen.lineCap = 'round';
+    for (const s of strands) {
+      const fire = burning?.name === s.name ? burning.k : 0, end = Math.min(1, g * 1.25 - s.k * .012) * (1 - fire * .72), lit = chosen ? chosen === s ? 1.25 : .30 : hover?.s === s ? 1.2 : .82; if (end <= .02) continue;
+      pen.beginPath(); for (let j = 0; j <= 30; j++) { const [x, y] = along(s, j / 30 * end); j ? pen.lineTo(x, y) : pen.moveTo(x, y); } for (const [w, a] of [[26, .035], [11, .07]]) { pen.lineWidth = w + s.fibers * 1.6; pen.strokeStyle = blend(a * lit, fire ? .5 : 0); pen.stroke(); }
+      for (let f = 0; f < s.fibers; f++) { const o = f - (s.fibers - 1) / 2; pen.beginPath(); for (let j = 0; j <= 38; j++) { const [x, y] = along(s, j / 38 * end, o); j ? pen.lineTo(x, y) : pen.moveTo(x, y); } pen.lineWidth = f % 3 ? 1 : 1.9; pen.strokeStyle = blend((f % 3 ? .36 : .62) * lit, fire ? .7 : 0); pen.stroke(); }
+      if (!still && !fire) for (let p = 0; p < 2; p++) { const q = (T * .13 + s.seed + p * .5) % 1; if (q < end) { const [x, y] = along(s, q, (p - .5) * 1.5), r = 9; const a = pen.createRadialGradient(x, y, 0, x, y, r); a.addColorStop(0, `rgba(230,250,255,${.75 * lit})`); a.addColorStop(1, 'rgba(120,218,255,0)'); pen.fillStyle = a; pen.fillRect(x - r, y - r, 2 * r, 2 * r); } }
+      for (const n of s.notes) { if (n.t > end) continue; const [x, y] = along(s, n.t, n.off * s.fibers * .62); n.x = x; n.y = y; const on_ = hover?.n === n, warn = flagged.has(n.name), r = on_ ? 5 : n.kind === 'note' || n.kind === 'file' ? 1.5 : 2.7; pen.fillStyle = warn ? `rgba(255,177,77,${.95 * lit})` : `rgba(214,246,255,${(on_ ? 1 : .72) * lit})`; pen.beginPath(); pen.arc(x, y, r, 0, 7); pen.fill(); }
+      if (fire) for (let e = 0; e < 5; e++) { const [x, y] = along(s, Math.max(.05, end - Math.random() * .03), (Math.random() - .5) * s.fibers); embers.push({x, y, vx: (Math.random() - .5) * 46, vy: -18 - Math.random() * 62, a: 1, r: .8 + Math.random() * 2.2}); }
+    }
+    for (const e of embers) { pen.fillStyle = `rgba(255,${120 + 90 * e.a | 0},${40 + 60 * e.a | 0},${e.a * .9})`; pen.beginPath(); pen.arc(e.x, e.y, e.r, 0, 7); pen.fill(); }
+    if (slash) { pen.strokeStyle = 'rgba(255,177,77,.95)'; pen.lineWidth = 2.5; pen.beginPath(); pen.moveTo(slash.x, slash.y); pen.lineTo(slash.x2, slash.y2); pen.stroke(); }
+    pen.globalCompositeOperation = 'source-over'; pen.textBaseline = 'middle'; pen.textAlign = 'center';
+    const tag = (text, x, y, size, strong, warm) => { pen.font = `${strong ? 500 : 400} ${size}px -apple-system, system-ui, "Segoe UI", Roboto, sans-serif`; const w = pen.measureText(text).width + 26, h = size + 17; x = Math.max(room.left + w / 2 + 4, Math.min(W - room.right - w / 2 - 4, x)); pen.beginPath(); pen.roundRect(x - w / 2, y - h / 2, w, h, 9); pen.fillStyle = warm ? 'rgba(70,40,10,.94)' : strong ? 'rgba(20,84,118,.94)' : 'rgba(7,38,56,.92)'; pen.fill(); pen.fillStyle = warm ? '#ffcf94' : '#f0fbff'; pen.fillText(text, x, y + .5); const edge = pen.createLinearGradient(x - w / 2, 0, x + w / 2, 0), c = warm ? '255,177,77' : '170,232,255'; edge.addColorStop(0, `rgba(${c},0)`); edge.addColorStop(.5, `rgba(${c},.95)`); edge.addColorStop(1, `rgba(${c},0)`); pen.fillStyle = edge; pen.fillRect(x - w / 2, y - h / 2 - .5, w, 1.6); return [x - w / 2, y - h / 2, w, h]; };
+    for (const s of strands) { const fire = burning?.name === s.name ? burning.k : 0; if (g < .75 || fire > .3) { s.box = null; continue; } const [x, y] = along(s, 1); pen.globalAlpha = Math.min(1, (g - .75) * 4) * (chosen && chosen !== s ? .5 : 1) * (1 - fire * 3); s.box = tag(`${s.name}  ${s.count}`, x, y - 6, 14, chosen === s || hover?.s === s && !hover.n, fire > 0); }
+    pen.globalAlpha = 1; if (hover?.n && hover.n.x) tag(hover.n.name, hover.n.x, hover.n.y - 24, 13, true, flagged.has(hover.n.name));
+  }
+  function step(t) {
+    if (!running) return; frame = requestAnimationFrame(step); if (t - last < 29) return; const dt = Math.min(.06, (t - last) / 1000 || .03); last = t; T += dt; const w = stage.clientWidth, h = stage.clientHeight, r = Math.min(devicePixelRatio || 1, 2); if (!w) return; if (w !== W || h !== H || r !== ratio || canvas.width !== Math.round(w * r)) { W = w; H = h; ratio = r; canvas.width = Math.round(w * r); canvas.height = Math.round(h * r); place(); }
+    grown = still ? 1 : Math.min(1, grown + dt / 2.1); embers = embers.filter(e => { e.x += e.vx * dt; e.y += e.vy * dt; e.vy -= 9 * dt; e.a -= dt * .85; return e.a > 0; }); if (burning) { burning.k = Math.min(1, burning.k + dt / (still ? .1 : 1.7)); if (burning.k >= 1) { const b = burning; burning = null; b.then?.(); } }
+    draw(); on.view?.(base[0], base[1], ease(grown));
+  }
+  const spot = e => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  function under(x, y) { for (const s of strands) if (s.box && x > s.box[0] && x < s.box[0] + s.box[2] && y > s.box[1] - 4 && y < s.box[1] + s.box[3] + 4) return {s}; let best = null, close = 13 ** 2; for (const s of strands) for (const n of s.notes) if (n.x) { const d = (n.x - x) ** 2 + (n.y - y) ** 2; if (d < close) { close = d; best = {s, n}; } } if (best) return best; for (const s of strands) for (let j = 10; j <= 38; j++) { const [a, b] = along(s, j / 38); if ((a - x) ** 2 + (b - y) ** 2 < 150) return {s}; } return null; }
+  const crossed = () => { const cut = []; for (const s of strands) for (let j = 11; j < 38; j++) { const [ax, ay] = along(s, j / 38), [bx, by] = along(s, (j + 1) / 38), {x, y, x2, y2} = slash, side = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px); if (side(ax, ay, bx, by, x, y) * side(ax, ay, bx, by, x2, y2) < 0 && side(x, y, x2, y2, ax, ay) * side(x, y, x2, y2, bx, by) < 0) { cut.push(s.name); break; } } return cut; };
+  const down = e => { if (!running) return; const [x, y] = spot(e); slash = {x, y, x2: x, y2: y, far: 0}; }, move = e => { if (!running) return; const [x, y] = spot(e); if (slash) { slash.x2 = x; slash.y2 = y; slash.far = Math.hypot(x - slash.x, y - slash.y); return; } hover = under(x, y); stage.style.cursor = hover ? 'pointer' : 'crosshair'; };
+  const up = e => { if (!running || !slash) return; const [x, y] = spot(e), far = slash.far, cut = far > 24 ? crossed() : []; slash = null; if (cut.length) { chosen = strands.find(s => s.name === cut[0]); on.cut?.(cut); return; } if (far > 24) return; const at = under(x, y); chosen = at?.s || null; at?.n ? on.note?.(at.n) : on.branch?.(at?.s || null); };
+  stage.addEventListener('pointerdown', down); stage.addEventListener('pointermove', move); stage.addEventListener('pointerup', up);
+  return {load, room(r) { Object.assign(room, r); place(); }, flag(names) { flagged = new Set(names); }, burn(name, then) { if (strands.some(s => s.name === name)) burning = {name, k: 0, then}; else then?.(); }, choose(name) { chosen = strands.find(s => s.name === name) || null; }, start() { if (!running) { running = true; last = performance.now(); grown = still ? 1 : 0; frame = requestAnimationFrame(step); } }, stop() { running = false; cancelAnimationFrame(frame); pen.setTransform(1, 0, 0, 1, 0, 0); pen.clearRect(0, 0, canvas.width, canvas.height); }, get strands() { return strands; }, get running() { return running; }};
 }
