@@ -87,6 +87,36 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
     def seeing() -> tuple[bool, str]:
         return len(screen.picture(safety.BLOCKED_APPS)) > 5000, "Took a picture of the screen, then threw it away"
 
+    def voice() -> tuple[bool, str]:
+        """Says one line out loud and listens for it with the microphone, so it's sure the sound really came out."""
+        import numpy as np
+        import sounddevice as sd
+
+        from .core.registry import build
+        from .voice.player import Player
+        from .voice.speakers import speakers
+        settings = config.load()["voice"]
+        speaker = build("voice", settings)
+        speaker.start()
+        said, heard, now = speaker.speak("Hello. My voice is working now, and I'm talking through your MacBook."), [], speakers()
+        with sd.InputStream(samplerate=16_000, channels=1, dtype="float32", callback=lambda data, *_: heard.append(data[:, 0].copy())):
+            time.sleep(.6)
+            before = len(heard)
+            player = Player()
+            player.play(said)
+            player.wait()
+            time.sleep(.5)
+            player.close()
+        room, talk = np.concatenate(heard[:before]), np.concatenate(heard[before:])
+        want = np.interp(np.arange(0, len(said), 1.5), np.arange(len(said)), said)
+        n = 2 ** int(np.ceil(np.log2(len(talk) + len(want))))
+        a, b = np.fft.rfft(talk, n), np.fft.rfft(want, n)
+        across = np.fft.irfft(a * np.conj(b) / (np.abs(a * b) + 1e-9), n)[:12_000]  # how well they line up, up to three quarters of a second late
+        match = float(across.max() / (across.std() + 1e-12))
+        louder = 20 * np.log10((np.sqrt(np.mean(talk ** 2)) + 1e-9) / (np.sqrt(np.mean(room ** 2)) + 1e-9))
+        found = match > 9
+        return found, f"Said a line through {now.name} at {round(100 * (now.volume or 0))}% and {'heard it back' if found else 'did not hear it back'} (match {match:.0f}, {louder:+.0f} dB, {across.argmax() / 16:.0f} ms)"
+
     def brain() -> tuple[bool, str]:
         """What the second brain can reach. It only counts: nothing is opened, and nothing is saved."""
         from .mind.sources import MacFiles, YourCalendar, YourTexts
@@ -98,7 +128,7 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
     if not only:
         yield "Allowed", True, ", ".join(p["title"] for p in permissions.state() if p["on"])
     for what, do in (("Calendar and reminders", week), ("Presses buttons", lambda: with_app("Calculator", "com.apple.calculator", sums)), ("Types", lambda: with_app("TextEdit", "com.apple.TextEdit", typing)),
-                     ("Sees your screen", seeing), ("Reads texts", texts), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
+                     ("Sees your screen", seeing), ("Reads texts", texts), ("Voice", voice), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
         if only in ("", what):
             yield attempt(what, do)
 

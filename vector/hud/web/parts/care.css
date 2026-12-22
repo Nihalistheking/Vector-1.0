@@ -1,0 +1,27 @@
+/* Care. A timeline with a way back on every line, bars of light for scores, and lessons with switches. Orange only for warnings, nothing blurred. */
+.part-care small{display:block;font-size:14px;color:var(--soft)}.part-care small.warn{color:var(--warn)}
+.part-care ul,.part-care ol{list-style:none;margin:0;padding:0}
+.care-side{grid-column:span 5;display:flex;flex-direction:column;gap:inherit;min-width:0}
+.care-side>.panel{grid-column:auto;width:100%}
+.care-list{display:grid;gap:2px}
+.care-did,.care-lesson{display:flex;align-items:flex-start;gap:12px;padding:8px 0;border-bottom:1px solid var(--faint)}
+.care-did time{flex:none;width:86px;font-size:14px;color:var(--soft);padding-top:1px}
+.care-did>span:nth-of-type(1),.care-lesson>span{flex:1;overflow-wrap:anywhere}
+.care-did b,.care-lesson b{display:block;font-weight:500}
+.care-acts{flex:none;display:flex;gap:6px;align-items:center}
+.care-undone b{color:var(--soft);text-decoration:line-through}
+.care-off b{color:var(--soft)}
+.care-lesson .switch{margin-top:2px}
+.care-redo{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.care-said{color:var(--hot);border-left:2px solid var(--ice);padding-left:10px}
+.care-row{display:flex;flex-wrap:wrap;gap:8px}
+.care-row input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:0;background:rgba(2,16,24,.72);color:inherit;font:inherit;font-size:16px;color-scheme:dark}
+.part-care .care-bars{display:flex;align-items:flex-end;gap:6px;overflow-x:auto;min-height:126px}
+.care-bars li{flex:1;min-width:34px;display:grid;justify-items:center;gap:4px;font-size:14px;color:var(--soft)}
+.care-bars b{font-weight:500;color:var(--hot)}
+.care-bars i{width:100%;max-width:26px;background:linear-gradient(180deg,var(--ice),rgba(63,178,220,.14));box-shadow:0 0 10px rgba(127,224,255,.28)}
+.care-bars span{white-space:nowrap}
+.care-recent li{display:flex;gap:12px;padding:6px 0;border-bottom:1px solid var(--faint)}
+.care-recent li>b{flex:none;width:30px;color:var(--hot)}.care-recent li>b.warn{color:var(--warn)}
+.care-recent span{overflow-wrap:anywhere}
+@media (max-width:900px){.care-side{grid-column:1/-1}.care-did{flex-wrap:wrap}.care-did time{width:100%}}

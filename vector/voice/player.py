@@ -1,6 +1,7 @@
 """Plays speech, and can go silent instantly."""
 from __future__ import annotations
 
+import logging
 from collections import deque
 from queue import SimpleQueue
 from threading import Condition, Thread
@@ -10,7 +11,10 @@ import numpy as np
 import sounddevice as sd
 
 from .base import SAMPLE_RATE
-from .speakers import sound
+from .played import Played
+from .speakers import for_library, sound
+
+log = logging.getLogger("vector.player")
 
 
 class Player:
@@ -20,7 +24,8 @@ class Player:
         self._change = Condition()
         self._stream: sd.OutputStream | None = None
         self.level = 0.0
-        self._was_open = False
+        self.played = Played()  # so its own voice can be taken out of what the microphone hears
+        self._was_open = self._unrecorded = False
         self._started: SimpleQueue = SimpleQueue()
         Thread(target=self._announce, name="player", daemon=True).start()
         sound.add(self)
@@ -48,6 +53,13 @@ class Player:
             if not self._queue:
                 self._change.notify_all()
         self.level = float(np.sqrt(np.mean(out**2)))
+        try:
+            when, now = time.outputBufferDacTime, time.currentTime
+            self.played.add(out[:, 0], when if abs(when - now) < 5 else now)  # some devices don't say when
+        except Exception:  # never worth a crackle
+            if not self._unrecorded:
+                self._unrecorded = True
+                log.exception("Couldn't keep track of what was played")
 
     def play(self, audio: np.ndarray, on_start: Callable | None = None, wanted: Callable[[], bool] = lambda: True) -> None:
         with self._change:
@@ -64,7 +76,7 @@ class Player:
                         self._open()
 
     def _open(self) -> None:
-        self._stream = sd.OutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=self._fill)
+        self._stream = sd.OutputStream(device=for_library(), samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=self._fill)
         self._stream.start()
 
     def let_go(self) -> None:

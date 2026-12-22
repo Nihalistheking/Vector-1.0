@@ -72,7 +72,12 @@ class People:
 
 
 def send(number: str, text: str) -> str:
-    script(f'tell application "Messages" to send {quoted(text)} to participant {quoted(re.sub(r"[^+0-9]", "", number))} of (1st account whose service type = iMessage)')
+    script(f'tell application "Messages" to send {quoted(text)} to participant {quoted(number if "@" in number else re.sub(r"[^+0-9]", "", number))} of (1st account whose service type = iMessage)')
+    return "Sent."
+
+
+def send_to_group(chat: str, text: str) -> str:
+    script(f'tell application "Messages" to send {quoted(text)} to chat id {quoted(chat)}')
     return "Sent."
 
 

@@ -345,6 +345,7 @@ class Session:
         if self._ready:
             if self.approvals and self.approvals.waiting:
                 self._held = self._turn
+                self.player.silence()  # you may be answering over the question itself
             else:
                 self._interrupt()
             self.woken = True
@@ -394,6 +395,7 @@ class Session:
             self._held = None
 
     def _stopped(self) -> None:
+        self.woken = False
         self.mic.close()
         self.player.close()
         self._set(STOPPED)

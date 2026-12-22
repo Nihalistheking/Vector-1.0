@@ -1,7 +1,9 @@
 """Finding, reading, writing and tidying files in your own folders. Nothing here can delete a file for good."""
 from __future__ import annotations
 
+import os
 import subprocess
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +17,7 @@ HOME = Path.home()
 TEXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".py", ".java", ".js", ".ts", ".html", ".css", ".c", ".cpp", ".h", ".swift", ".toml", ".yaml", ".yml", ".xml", ".log", ".gradle", ".kt"}
 RUNS = {".app", ".command", ".sh", ".pkg", ".dmg", ".scpt", ".applescript", ".workflow", ".terminal", ".tool", ".jar", ".mobileconfig", ".webloc", ".inetloc", ".fileloc", ".url"}
 OFFICE = {".docx", ".doc", ".rtf", ".odt", ".pages"}
+keeper = None  # keeps what's needed to put each change back (see vector/parts/care/undo.py)
 
 
 def full(path: str) -> Path:
@@ -119,22 +122,34 @@ def picture(path: str, most: int = 1600) -> bytes:
 
 
 def write(path: str, text: str) -> str:
-    """Makes a file. Word and web documents get proper headings, lists and tables."""
+    """Makes a file. Word and web documents get proper headings, lists and tables. The whole file is written, or nothing changes."""
     p = full(path)
+    if p.is_dir():
+        raise Trouble(f"{p.name} is a folder, not a file.")
     p.parent.mkdir(parents=True, exist_ok=True)
-    if p.suffix.lower() == ".docx":
-        subprocess.run(["/usr/bin/textutil", "-convert", "docx", "-stdin", "-format", "html", "-inputencoding", "UTF-8", "-output", str(p)],
-                       input=to_html(text, p.stem), text=True, check=True, timeout=30)
-    elif p.suffix.lower() in (".html", ".htm") and not text.lstrip().startswith("<"):
-        p.write_text(to_html(text, p.stem))
-    else:
-        p.write_text(text)
+    real = p.resolve() if p.is_symlink() else p
+    fresh = real.with_name(f".{real.stem[:80]}.vector-new{real.suffix}")
+    with keeper.writing(real) if keeper else nullcontext():
+        try:
+            if p.suffix.lower() == ".docx":
+                subprocess.run(["/usr/bin/textutil", "-convert", "docx", "-stdin", "-format", "html", "-inputencoding", "UTF-8", "-output", str(fresh)],
+                               input=to_html(text, p.stem), text=True, check=True, timeout=30)
+            elif p.suffix.lower() in (".html", ".htm") and not text.lstrip().startswith("<"):
+                fresh.write_text(to_html(text, p.stem))
+            else:
+                fresh.write_text(text)
+            if real.is_file():
+                os.chmod(fresh, real.stat().st_mode & 0o777)
+            os.replace(fresh, real)
+        finally:
+            fresh.unlink(missing_ok=True)  # only ever my own half-made file
     return f"Saved {short(p)}."
 
 
 def make_folder(path: str) -> str:
     p = full(path)
-    p.mkdir(parents=True, exist_ok=True)
+    with keeper.making(p) if keeper else nullcontext():
+        p.mkdir(parents=True, exist_ok=True)
     return f"Made {short(p)}."
 
 
@@ -146,8 +161,17 @@ def move(path: str, to: str) -> tuple[str, Path]:
     if target.is_dir():
         target = target / p.name
     target.parent.mkdir(parents=True, exist_ok=True)
-    p.rename(target)
+    with keeper.moving(p, target) if keeper else nullcontext():
+        p.rename(target)
     return f"Moved {p.name} to {short(target.parent)}." if p.parent != target.parent else f"Renamed it to {target.name}.", target
+
+
+def to_trash(p: Path) -> Path:
+    """Puts it in the Trash and says where it went."""
+    ok, where, error = F.NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(F.NSURL.fileURLWithPath_(str(p)), None, None)
+    if not ok:
+        raise Trouble(f"I couldn't move {p.name} to the Trash.")
+    return Path(str(where.path()))
 
 
 def trash(path: str) -> tuple[str, Path]:
@@ -155,7 +179,7 @@ def trash(path: str) -> tuple[str, Path]:
     p = full(path)
     if not p.exists():
         raise Trouble(f"There's nothing at {short(p)}.")
-    ok, where, error = F.NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(F.NSURL.fileURLWithPath_(str(p)), None, None)
-    if not ok:
-        raise Trouble(f"I couldn't move {p.name} to the Trash.")
-    return f"Moved {p.name} to the Trash.", Path(str(where.path()))
+    with keeper.trashing(p) if keeper else nullcontext({}) as record:
+        where = to_trash(p)
+        record["trash"] = str(where)
+    return f"Moved {p.name} to the Trash.", where

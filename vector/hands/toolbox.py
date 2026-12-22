@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import nullcontext
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -53,6 +54,7 @@ class Hands:
     did: Callable[[dict], None] = lambda entry: None
     point: Callable[[dict | None], None] = lambda spot: None  # shows you where it's about to press or type
     look_first: float = .5                                    # how long you see that before it happens
+    watch: Callable[[str, str, str, dict], None] = lambda name, how, why, given: None  # told how each action went (see vector/parts/care)
     view: screen.View = field(default_factory=screen.View)
     log: list[dict] = field(default_factory=list)
     _undo: list[tuple[str, Callable[[], None]]] = field(default_factory=list)
@@ -101,17 +103,42 @@ class Hands:
             if stopped():  # the last moment before anything really happens
                 self._note(name, given, "stopped")
                 return "stopped", ""
+            label = self._sends(name, given) if verdict.what == ASK else ""  # read before, while the number still means something
             result = tool.run(**given)
             self._note(name, given, "done")
+            if label and files.keeper:
+                files.keeper.cant(label, "Once something is pressed or sent, I can't take it back. A sent message can't be unsent.")
+            self._watched(name, "done", "", given)
             return "done", result
         except Trouble as e:
+            self._watched(name, "trouble", str(e), given)
             return "trouble", str(e)
         except (TypeError, ValueError) as e:
             log.warning("%s was called wrongly: %s", name, e)
             return "trouble", "Something was missing or unclear in that."
         except Exception as e:
             log.exception("%s failed", name)
+            self._watched(name, "trouble", type(e).__name__, given)
             return "trouble", f"Something went wrong ({type(e).__name__})."
+
+    def _watched(self, name: str, how: str, why: str, given: dict) -> None:
+        try:
+            self.watch(name, how, why, given)
+        except Exception:
+            log.exception("Couldn't note how %s went", name)
+
+    def _sends(self, name: str, given: dict) -> str:
+        """What to call a press or a keystroke that can't be taken back."""
+        try:
+            if name == "press":
+                return f"Pressed “{self._thing(given['number']).label[:60]}” in {self.view.app}"
+            if name == "press_keys":
+                return f"Pressed {given['combo']}"
+            if name in ("browse_press", "browse_type"):
+                return f"Sent something on {self.browser.url.split('/')[2]}"
+        except Exception:
+            log.debug("No name for that press", exc_info=True)
+        return ""
 
     def _note(self, name: str, given: dict, how: str) -> None:
         entry = {"at": time.time(), "what": name, "how": how, "with": {k: str(v)[:80] for k, v in given.items() if k != "text"}}
@@ -119,29 +146,37 @@ class Hands:
         self.did(entry)
         log.info("%s: %s", name, how)
 
-    # Undo
+    # Undo. With the care part, copies are kept on disk (files.keeper). Without it, moves and edits can still be taken back until Vector closes.
     def undo_last(self) -> str:
+        if files.keeper:
+            return files.keeper.undo_last()
         if not self._undo:
             raise Trouble("There's nothing to undo.")
         what, back = self._undo.pop()
         back()
         return f"Undone: {what}."
 
+    def _judge_undo(self, cloud: bool = True) -> Verdict:
+        why = files.keeper.needs_ask(files.keeper.last()) if files.keeper else ""
+        return Verdict(ASK, why) if why else OK
+
     def _move(self, path: str, to: str) -> str:
         start = files.full(path)
         said, end = files.move(path, to)
-        self._undo.append((f"{end.name} is back in {files.short(start.parent)}", lambda: end.rename(start)))
+        if not files.keeper:
+            self._undo.append((f"{end.name} is back in {files.short(start.parent)}", lambda: end.rename(start)))
         return said
 
     def _trash(self, path: str) -> str:
         start = files.full(path)
         said, end = files.trash(path)
-        self._undo.append((f"{start.name} is back in {files.short(start.parent)}", lambda: end.rename(start)))
+        if not files.keeper:
+            self._undo.append((f"{start.name} is back in {files.short(start.parent)}", lambda: end.rename(start)))
         return said
 
     def _write(self, path: str, text: str) -> str:
         p = files.full(path)
-        before = p.read_bytes() if p.is_file() else None
+        before = p.read_bytes() if p.is_file() and not files.keeper else None
         said = files.write(path, text)
         if before is not None:
             self._undo.append((f"{p.name} is how it was", lambda: p.write_bytes(before)))
@@ -227,9 +262,12 @@ class Hands:
         place = files.full(folder)
         if not place.is_dir() or place.resolve() == files.HOME.resolve():
             raise Trouble(f"There's no project folder at {files.short(place)}.")
+        def work(*more):
+            with files.keeper.watching(place, f"Worked on code in {place.name}") if files.keeper else nullcontext():
+                return self.coder(place, task, *more)
         if not self.jobs:
-            return self.coder(place, task)
-        self.jobs.start(f"Working on {place.name}", lambda report, cancel: self.coder(place, task, report, cancel))
+            return work()
+        self.jobs.start(f"Working on {place.name}", work)
         return "Started, in the background. Tell the user you're on it in a few words. They'll be told when it's done."
 
     def _errand(self, title: str, task: str) -> str:
@@ -249,12 +287,17 @@ class Hands:
         at = datetime.fromisoformat(when) if when else None
         if not self.day.add_reminder(what, at):
             raise Trouble("macOS wouldn't save that reminder.")
+        if files.keeper:
+            files.keeper.add(f"Added the reminder “{what[:60]}”", [{"op": "day", "kind": "reminder", "what": what, "start": when, "end": ""}])
         return f"Reminder saved: {what}" + (f", {at:%A, %B %-d at %-I:%M %p}." if at else ".")
 
     def _event(self, what: str, start: str, end: str = "") -> str:
         begin = datetime.fromisoformat(start)
-        if not self.day.add_event(what, begin, datetime.fromisoformat(end) if end else begin + timedelta(hours=1)):
+        until = datetime.fromisoformat(end) if end else begin + timedelta(hours=1)
+        if not self.day.add_event(what, begin, until):
             raise Trouble("macOS wouldn't save that event.")
+        if files.keeper:
+            files.keeper.add(f"Added “{what[:60]}” to your calendar", [{"op": "day", "kind": "event", "what": what, "start": start, "end": until.isoformat()}])
         return f"Added to your calendar: {what}, {begin:%A, %B %-d at %-I:%M %p}."
 
     def _tools(self) -> list[Tool]:
@@ -286,7 +329,7 @@ class Hands:
             Tool("move_file", "Move or rename a file or folder.", {"path": text("What to move"), "to": text("The folder, or the new full path")}, self._move, lambda path, to, cloud=True: f("move", files.full(path), files.full(to)),
                  lambda path, to: f"Shall I replace {Path(to).name}?", lambda path, to: f"Moving {Path(path).name}"),
             Tool("trash_file", "Move a file to the Trash, where the user can get it back.", {"path": text("What to move to the Trash")}, self._trash, lambda path, cloud=True: f("trash", files.full(path)), lambda path: f"Shall I move {Path(path).name} to the Trash?", lambda path: f"Moving {Path(path).name} to the Trash"),
-            Tool("undo_last", "Take back the last file change Vector made.", {}, self.undo_last, steps=lambda: "Undoing that"),
+            Tool("undo_last", "Take back the last change Vector made.", {}, self.undo_last, self._judge_undo, lambda: "Undoing that takes something away. Shall I?", lambda: "Undoing that"),
             Tool("set_volume", "Set the Mac's volume.", {"level": {"type": ["integer", "string"], "description": "0 to 100, or up, down, mute or unmute"}}, lambda level: mac.volume(level if level in ("up", "down", "mute", "unmute") else int(level))),
             Tool("dark_mode", "Turn dark mode on or off.", {"on": {"type": "boolean"}}, lambda on: mac.dark_mode(on)),
             Tool("music", "Control Spotify.", {"action": {"type": "string", "enum": ["play", "pause", "next", "back", "what"]}}, lambda action: mac.music(action)),

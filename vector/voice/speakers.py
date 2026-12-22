@@ -66,8 +66,42 @@ class Speakers(NamedTuple):
         return self.muted or (self.volume is not None and self.volume < TOO_QUIET)
 
 
+_where = "mac"  # "mac" is always the Mac's own speakers. "follow" is whatever the Mac is using, such as headphones
+
+
+def talk_through(where: str) -> None:
+    global _where
+    _where = where
+
+
+def _plays(device: int) -> bool:
+    size = ctypes.c_uint32()
+    return _core.AudioObjectGetPropertyDataSize(device, ctypes.byref(_Where(_code("stm#"), _code("outp"), 0)), 0, None, ctypes.byref(size)) == 0 and size.value > 0
+
+
+def _device() -> int:
+    """The speakers Vector talks through."""
+    own = next((d for d in _all() if _ask(d, "tran") == _code("bltn") and _plays(d) and not _WORN.search(_name(d))), None) if _where == "mac" else None
+    return own or _ask(_MAC, "dOut") or 0
+
+
+def set_volume(level: float) -> bool:
+    """Turns up the speakers Vector uses, from 0 to 1, and unmutes them."""
+    out, sides = _device(), _code("outp")
+    loud, on = ctypes.c_float(max(0.0, min(1.0, level))), ctypes.c_uint32(0)
+    _core.AudioObjectSetPropertyData(out, ctypes.byref(_Where(_code("mute"), sides, 0)), 0, None, 4, ctypes.byref(on))
+    return _core.AudioObjectSetPropertyData(out, ctypes.byref(_Where(_code("vmvc"), sides, 0)), 0, None, 4, ctypes.byref(loud)) == 0
+
+
+def for_library() -> int | None:
+    """Those same speakers, the way the sound library counts them. None means whatever the Mac is using."""
+    import sounddevice as sd
+    name = _name(_device())
+    return next((i for i, d in enumerate(sd.query_devices()) if d["max_output_channels"] > 0 and d["name"] == name), None)
+
+
 def speakers() -> Speakers:
-    out = _ask(_MAC, "dOut") or 0
+    out = _device()
     volume, name = _ask(out, "vmvc", "outp", ctypes.c_float), _name(out)
     return Speakers(name, None if volume is None else round(volume, 3), bool(_ask(out, "mute", "outp")), bool(_WORN.search(name)))
 

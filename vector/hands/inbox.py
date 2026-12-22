@@ -41,7 +41,7 @@ class Messages:
     app = "Messages"
 
     def __init__(self, path: Path = MESSAGES, name_for: Callable[[str], str] = str) -> None:
-        self.path, self.name_for, self._last = path, name_for, None
+        self.path, self.name_for, self._last, self._told = path, name_for, None, None
 
     def new(self) -> list[dict]:
         """Everything that arrived since the last look. The first look only remembers where things stand."""
@@ -92,6 +92,30 @@ class Messages:
             out.append(f"{'Me' if me else self.name_for(handle or '') or named}: {with_dates(words[:400], at)}")
         return out
 
+    _BOTH = ("select m.ROWID, m.text, m.attributedBody, m.date, m.is_from_me, h.id, c.ROWID, c.display_name, c.chat_identifier, c.guid, c.style from message m join chat_message_join j on j.message_id = m.ROWID "
+             "join chat c on c.ROWID = j.chat_id left join handle h on h.ROWID = m.handle_id where m.item_type = 0 and ")
+
+    def exchanged(self) -> list[dict]:
+        """What was said since the last look, by them and by you, with what's needed to answer. The first look only remembers where things stand."""
+        with _open(self.path) as db:
+            top = db.execute("select max(ROWID) from message").fetchone()[0] or 0
+            was, self._told = self._told, top
+            if was is None or top <= was:
+                return []
+            out = []
+            for row in db.execute(self._BOTH + "m.ROWID > ? order by m.ROWID", (was,)).fetchall():
+                x = self._full(*row[1:])
+                if x["text"]:
+                    before = db.execute(self._BOTH + "j.chat_id = ? and m.ROWID < ? order by m.date desc limit 8", (row[6], row[0])).fetchall()
+                    out.append({**x, "before": [f"{'Me' if b['mine'] else b['who']}: {b['text']}" for b in (self._full(*r[1:]) for r in reversed(before)) if b["text"]]})
+            return out
+
+    def _full(self, text, styled, date, mine, handle, chat, name, other, guid, style) -> dict:
+        group = style == 43
+        who = self.name_for(handle or "") if handle and not mine else self.name_for(other or "") if not group else ""
+        return {"who": who or "Someone", "group": (name or "Group chat") if group else "", "text": (text or unpack(styled)).replace("\ufffc", "").strip(), "app": self.app,
+                "when": datetime.fromtimestamp((date or 0) / 1e9 + APPLE_EPOCH), "to": guid if group else other or handle or "", "mine": bool(mine)}
+
     def recent(self, most: int = 3) -> list[dict]:
         with _open(self.path) as db:
             rows = db.execute("select m.text, m.attributedBody, m.date, h.id, (select c.display_name from chat c join chat_message_join j on j.chat_id = c.ROWID where j.message_id = m.ROWID limit 1) "
@@ -108,7 +132,7 @@ class WhatsApp:
     app = "WhatsApp"
 
     def __init__(self, path: Path = WHATSAPP, name_for: Callable[[str], str] = str) -> None:
-        self.path, self._last = path, None
+        self.path, self._last, self._told = path, None, None
 
     _WANT = ("select m.Z_PK, m.ZTEXT, m.ZMESSAGEDATE, s.ZPARTNERNAME, s.ZSESSIONTYPE, g.ZCONTACTNAME from ZWAMESSAGE m join ZWACHATSESSION s on s.Z_PK = m.ZCHATSESSION "
              "left join ZWAGROUPMEMBER g on g.Z_PK = m.ZGROUPMEMBER where m.ZISFROMME = 0 and m.ZTEXT is not null ")
@@ -121,6 +145,27 @@ class WhatsApp:
             rows = db.execute(self._WANT + "and m.Z_PK > ? order by m.Z_PK", (self._last,)).fetchall()
             self._last = top
         return [self._entry(*r[1:]) for r in rows]
+
+    _BOTH = ("select m.Z_PK, m.ZTEXT, m.ZMESSAGEDATE, m.ZISFROMME, s.Z_PK, s.ZPARTNERNAME, s.ZSESSIONTYPE, s.ZCONTACTJID, g.ZCONTACTNAME from ZWAMESSAGE m join ZWACHATSESSION s on s.Z_PK = m.ZCHATSESSION "
+             "left join ZWAGROUPMEMBER g on g.Z_PK = m.ZGROUPMEMBER where m.ZTEXT is not null and ")
+
+    def exchanged(self) -> list[dict]:
+        """The same as for texts: both sides, since the last look."""
+        with _open(self.path) as db:
+            top = db.execute("select max(Z_PK) from ZWAMESSAGE").fetchone()[0] or 0
+            was, self._told = self._told, top
+            if was is None or top <= was:
+                return []
+            out = []
+            for row in db.execute(self._BOTH + "m.Z_PK > ? order by m.Z_PK", (was,)).fetchall():
+                before = db.execute(self._BOTH + "s.Z_PK = ? and m.Z_PK < ? order by m.ZMESSAGEDATE desc limit 8", (row[4], row[0])).fetchall()
+                out.append({**self._full(*row[1:]), "before": [f"{'Me' if b['mine'] else b['who']}: {b['text']}" for b in (self._full(*r[1:]) for r in reversed(before))]})
+            return out
+
+    def _full(self, text, date, mine, session, chat, kind, jid, member) -> dict:
+        group = kind == 1
+        return {"who": ((member or "Someone") if group and not mine else "" if group else chat) or "Someone", "group": (chat or "Group chat") if group else "", "text": text.strip(), "app": self.app,
+                "when": datetime.fromtimestamp((date or 0) + APPLE_EPOCH), "to": jid or "", "mine": bool(mine)}
 
     def recent(self, most: int = 3) -> list[dict]:
         with _open(self.path) as db:

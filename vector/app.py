@@ -25,6 +25,7 @@ from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core import host, startup
+from .core.links import Links
 from .core.choices import Choices, read_file, save_file
 from .core.jobs import Jobs
 from .core.night import Night
@@ -44,7 +45,7 @@ from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_f
 from .hands.timers import Timers, remaining
 from .hands.toolbox import Hands
 from .hud import cards, login
-from .voice.speakers import sound, speakers
+from .voice.speakers import set_volume, sound, speakers, talk_through
 from .mind.mind import Mind
 from .mind.reader import Reader
 from .mind.recall import recall
@@ -92,6 +93,7 @@ class VectorApp(F.NSObject):
         self.state, self.reading, self.checking, self.permitted, self.lastSaid = "loading", None, None, None, ""
 
         self.bus = Bus()
+        talk_through(self.choices.now["speaker"])
         self.mic, self.player = Microphone(), Player()
         s["brain"]["active"] = self.choices.now["brain"]
         self.brains = Switchboard(s)
@@ -102,7 +104,8 @@ class VectorApp(F.NSObject):
         s["voice"].update(voice=self.choices.now["voice"], speed=self.pace())
         self.session = Session(s, self.bus, ears, build("voice", s["voice"]), self.brains, self.mic, self.player)
         self.wake = Wake(ears, self.session.woke, self.session.heard_request, self.session.gave_up,
-                         busy=lambda: self.session.state in (SPEAKING, "loading") or (self.session.state == LISTENING and not self.session.woken))
+                         busy=lambda: self.session.state in (SPEAKING, "loading") or (self.session.state == LISTENING and not self.session.woken),
+                         speaking=lambda: self.session.state == SPEAKING, stopped=self.stopEverything, player=self.player)
         self.session.before = self.answerAtOnce
         self.session.facts = Facts()
         self.session.facts.add(ABOUT_YOUR_DAY, "Calendar and reminders", lambda: in_words(self.day.items, datetime.now()))
@@ -136,16 +139,21 @@ class VectorApp(F.NSObject):
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
             self.hands.coder = self.brains.cloud.workshop
-        self.hands.browser, self.hands.courses = Browser(config.DATA / "browser"), lambda: self.courses
+        self.hands.browser = Browser(config.DATA / "browser")
         self.night = Night()
         self.jobs = Jobs(lambda job: AppHelper.callAfter(self.jobChanged, job), lambda job: AppHelper.callAfter(self.jobDone, job))
         self.hands.jobs, self.hands.errand = self.jobs, self.brains.cloud and self.brains.cloud.job
+        self.links = Links(self)
         self.parts, self.brokenParts = host.load(self)
         for name, part in self.parts.items():
             if part.about:
                 self.session.facts.add(part.about, name.capitalize(), part.notes)
+        if "grades" not in self.parts:
+            self.hands.courses = lambda: self.courses  # the grades part has better tools for this
         self.hands.extra = [t for part in self.parts.values() for t in part.tools()]
         self.session.rules = tuple(part.rule for part in self.parts.values() if part.rule)
+        if care := self.parts.get("care"):
+            care.join(self)
         self.loadPlugins()
         self.mailSeen: set[str] | None = None
         self.session.call_you = self.choices.call_you
@@ -178,7 +186,8 @@ class VectorApp(F.NSObject):
         every(20, lambda _: self.session.retune())
         F.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
             self, "screensChanged:", A.NSApplicationDidChangeScreenParametersNotification, None)
-        if not startup.opened_by_the_mac():  # when the Mac starts, it's just the orb
+        self.byTheMac = startup.opened_by_the_mac()
+        if not self.byTheMac:  # when the Mac starts, it's just the orb
             self.hud.open()
         self.session.load()
         if (config.DATA / "ask_permissions").exists():
@@ -207,6 +216,9 @@ class VectorApp(F.NSObject):
             self.setWake()
             Thread(target=self.startParts, name="parts", daemon=True).start()
             startup.first_time(self.choices.now["at_login"])
+            if not self.byTheMac:  # when the Mac opens it, it waits quietly for you
+                hour, name = datetime.now().hour, f", {self.choices.call_you}" if self.choices.call_you else ""
+                self.session.announce(f"Good {'morning' if 4 < hour < 12 else 'afternoon' if 11 < hour < 18 else 'evening'}{name}. I'm ready when you are.")
         elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?") and "released" in self.session.last_turn.marks:
             self.wake.listen_now()  # it asked you something, rather than reading out someone's text
 
@@ -321,7 +333,10 @@ class VectorApp(F.NSObject):
                     continue
                 try:
                     if which == "studentvue":
-                        self.courses = school.StudentVue(saved["address"], saved["user"], saved["password"]).courses()
+                        vue = school.StudentVue(saved["address"], saved["user"], saved["password"])
+                        book = vue._ask("Gradebook")
+                        self.courses = school.read_gradebook(book)
+                        self.links.studentvue(vue, book)
                         log.info("Read your grades: %d classes", len(self.courses))
                     else:
                         self.assignments = school.fetch_calendar(saved["link"], today)
@@ -338,6 +353,8 @@ class VectorApp(F.NSObject):
                     self.schoolSays[which] = "Something went wrong there. I'll try again later."
             self.schoolBusy = False
             found = school.for_screen(self.courses or [], self.assignments or [], today) if self.courses or self.assignments else None
+            if found and (gpa := (self.parts["grades"].data() or {}).get("gpa") if "grades" in self.parts else None):
+                found["gpa"] = str(gpa.get("weighted") or found["gpa"])
             AppHelper.callAfter(self.hud.hear, "school_says", dict(self.schoolSays))
             AppHelper.callAfter(self.hud.hear, "school", found)
         Thread(target=go, name="school", daemon=True).start()
@@ -395,6 +412,17 @@ class VectorApp(F.NSObject):
                 part.start()
             except Exception:
                 log.exception("The %s part couldn't start", name)
+        time.sleep(180)  # then, once a day, how you write. It's measured here and nothing is sent anywhere
+        while not os.environ.get("VECTOR_DATA"):
+            try:
+                self.links.learn_style()
+            except Exception:
+                log.exception("Couldn't learn how you write")
+            time.sleep(86400)
+
+    @objc.python_method
+    def canReadEverything(self) -> bool:
+        return permissions.can_read_protected_files()
 
     @objc.python_method
     def askParts(self, text: str) -> str | None:
@@ -421,9 +449,9 @@ class VectorApp(F.NSObject):
         said_plainly = re.sub(r"[’']", " ", said)
         try:
             chosen = [cards.day(self.day.items, now) if cards.ABOUT_TODAY.search(said_plainly) else None,
-                      cards.grades(courses, said) if cards.ABOUT_GRADES.search(said) else None,
+                      cards.grades(courses, said) if cards.ABOUT_GRADES.search(said) and "grades" not in self.parts else None,
                       cards.due(courses, self.assignments, now.date()) if cards.ABOUT_DUE.search(said) else None, cards.note(self.mind, said)]
-            chosen += [c for part in self.parts.values() for c in part.cards(said)]
+            chosen += [{**c, "part": name} for name, part in self.parts.items() for c in part.cards(said)]
         except Exception:
             log.exception("Couldn't make a pop-up")
             return
@@ -483,8 +511,7 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def turnUp(self) -> None:
-        self.hands.now("set_volume", level="unmute")
-        self.hands.now("set_volume", level=45)
+        set_volume(.4)
         self.session.announce("There we are. Can you hear me now?")
 
     @objc.python_method
@@ -500,6 +527,7 @@ class VectorApp(F.NSObject):
         shown = before = None
         while True:
             self.inbox.look()
+            self.links.messages()
             if self.inbox.allowed != before:
                 before = dict(self.inbox.allowed)
                 log.info("Texts I can read: %s", ", ".join(a for a, ok in before.items() if ok) or "none until Full Disk Access is on")
@@ -526,6 +554,8 @@ class VectorApp(F.NSObject):
             self.mailSeen = (self.mailSeen or set()) | {m["id"] for m in mail}
             for m in new[:3]:
                 AppHelper.callAfter(self.notify, m["from"][:60], "Gmail", m["subject"][:200])
+                if self.alerts.decide(m["from"][:60], "Gmail") != "ignore":
+                    self.links.mail(m)
 
     @objc.python_method
     def watchMusic(self) -> None:
@@ -591,6 +621,9 @@ class VectorApp(F.NSObject):
         elif what == "part":
             if part := self.parts.get(str(value.get("name"))):
                 part.told(str(value.get("what")), value.get("value"))
+                if value.get("what") in ("look", "show_waiting", "due"):  # these are asking to see the part's own page
+                    self.hud.open("people" if value["name"] == "people" else "school")
+                    self.hud.hear("tab", value["name"])
         elif what == "choice":
             self.choose(str(value["key"]), value["value"])
         elif what == "alerts":
@@ -619,6 +652,8 @@ class VectorApp(F.NSObject):
             AppHelper.callAfter(self.connectSchool, value)
         elif what == "disconnect" and value in ("studentvue", "schoology"):
             keychain.forget(value)
+            if value == "studentvue" and "grades" in self.parts:
+                self.parts["grades"].forget()
             self.courses, self.assignments = (None, self.assignments) if value == "studentvue" else (self.courses, None)
             self.readSchool()
         elif what == "dropped" and isinstance(value, list):
@@ -642,7 +677,7 @@ class VectorApp(F.NSObject):
             Thread(target=self.hands.browser.show, daemon=True).start()
         elif what == "showing":
             self.mindShown = value == "mind"
-            if value in ("school", "people"):
+            if value in ("school", "people", "care"):
                 for name, part in self.parts.items():
                     self.hud.hear("part", {"name": name, "data": part.data()})
             if self.mindShown:
@@ -708,6 +743,9 @@ class VectorApp(F.NSObject):
                 self.session.sound_like(self.choices.now["voice"], self.pace(), "This is how I'll sound from now on.")
             elif key == "talk":
                 self.keys.use(self.keyLogic())
+            elif key == "speaker":
+                talk_through(value)
+                Thread(target=sound.start_over, daemon=True).start()
             elif key == "at_login":
                 Thread(target=startup.set_open_at_login, args=(bool(value),), daemon=True).start()
         self.hud.hear("choices", self.choices.now)
@@ -873,7 +911,10 @@ class VectorApp(F.NSObject):
         if command.do == "stop":
             self.stopEverything() if re.search(r"\b(?:everything|all)\b", text, re.I) else self.session.stop()
         elif command.do == "panels":
-            AppHelper.callAfter(self.choose, "panels", command.value)
+            if care := self.parts.get("care"):
+                AppHelper.callAfter(care.change_setting, "panels", command.value, self.choose)
+            else:
+                AppHelper.callAfter(self.choose, "panels", command.value)
         elif command.do == "open":
             AppHelper.callAfter(self.hud.open, command.value)
         elif command.do == "pop":
@@ -893,7 +934,12 @@ class VectorApp(F.NSObject):
             name, number = texting.People().find(who)
             if not self.approvals.ask(f"Shall I send this to {name}?", f"“{what}”"):
                 return "All right, I won't send it."
-            return texting.fill_whatsapp(number, what) if app == "WhatsApp" else texting.send(number, what)
+            if app == "WhatsApp":
+                return texting.fill_whatsapp(number, what)
+            said = texting.send(number, what)
+            if care := self.parts.get("care"):
+                care.sent(f"a message to {name}")
+            return said
         except mac.Trouble as e:
             return str(e)
 
@@ -1096,6 +1142,9 @@ class VectorApp(F.NSObject):
         A.NSApp.terminate_(None)
 
     def applicationWillTerminate_(self, _):
+        for part in self.parts.values():
+            part.host.closing = True  # so work in progress is picked up again next time, rather than counted as paused by you
+        self.jobs.stop()
         self.wake.stop()
         self.hands.browser.close()
         self.session.shutdown()

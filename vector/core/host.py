@@ -5,6 +5,7 @@ import importlib
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from threading import Event, Thread
 
@@ -34,10 +35,21 @@ class LiveHost(Host):
         AppHelper.callAfter(self._app.hud.hear, "part", {"name": self.name, "data": data})
 
     def pop(self, card: dict) -> None:
+        if card.get("kind") == "message":
+            self.drop(f"from:{card.get('who')}")  # this one has replies on it, so it takes the plain one's place
         AppHelper.callAfter(self._app.hud.pop, {**card, "part": self.name})  # so its buttons come back to this part
 
     def drop(self, id: str) -> None:
         AppHelper.callAfter(self._app.hud.drop, id)
+
+    def send(self, **what) -> str | bool:
+        return self._app.links.send(**what)
+
+    def limit_back(self) -> datetime | None:
+        cloud = self._app.brains.cloud
+        tight = cloud.tightest() if cloud else None
+        resets = [w.get("resetsAt") or 0 for w in (cloud.limits or {}).values() if tight and w.get("utilization") and round(100 - 100 * w["utilization"]) <= tight["left"] + 1] if cloud else []
+        return datetime.fromtimestamp(max(resets)) if resets and max(resets) > time.time() else None
 
     def ask(self, text: str, detail: str = "") -> bool:
         return self._app.approvals.ask(text, detail)
