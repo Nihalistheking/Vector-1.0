@@ -116,15 +116,21 @@ class Shelf:
             was.unlink()  # it moved to another branch
         return p
 
-    def read_all(self) -> dict[Path, tuple[float, Note]]:
-        found = {}
-        for p in self.folder.rglob("*.md"):
-            if any(part.startswith(".") for part in p.relative_to(self.folder).parts):
-                continue
+    def stamps(self) -> dict[Path, float]:
+        """Every note's file and when it last changed, without opening any."""
+        found, folders = {}, [str(self.folder)]
+        while folders:
             try:
-                found[p] = (p.stat().st_mtime, parse(p.read_text(errors="replace"), p.stem))
+                inside = list(os.scandir(folders.pop()))
             except OSError:
                 continue
+            for e in inside:
+                if e.name.startswith("."):
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    folders.append(e.path)
+                elif e.name.endswith(".md"):
+                    found[Path(e.path)] = e.stat().st_mtime
         return found
 
 

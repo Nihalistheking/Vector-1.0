@@ -37,8 +37,8 @@ def test_long_things_are_squeezed(): s = squeeze("start " + "word " * 5000 + "fi
 def test_calendar_by_month():
     at = lambda m, d, h: datetime(2026, m, d, h); ev = lambda what, s: {"what": what, "start": s, "end": s + timedelta(hours=1), "all_day": False, "where": "Gym\n1 Main St"}
     class Day:
-        def between(self, a, b): return [ev("Robotics", at(12, d, 17)) for d in range(1, 15)] + [ev("Dentist", at(11, 3, 9))]
-    dec, nov = YourCalendar(Day(), lambda: at(12, 22, 12)).pieces(); assert dec.what == "Their calendar for December 2026" and "Robotics: Tue Dec 1," in dec.text() and "and 6 more, 5:00 PM, at Gym" in dec.text() and nov.id == "calendar:2026-11"
+        def between(self, a, b): return [ev("Robotics", at(12, d, 17)) for d in range(1, 15)] + [ev("Chess club", at(11, 3, 9)), ev("Dentist", at(11, 4, 9))]
+    dec, nov = YourCalendar(Day(), lambda: at(12, 22, 12)).pieces(); assert dec.what == "Their calendar for December 2026" and "Robotics: Tue Dec 1," in dec.text() and "and 6 more, 5:00 PM, at Gym" in dec.text() and nov.id == "calendar:2026-11" and "Chess club" in nov.text() and "Dentist" not in nov.text(), "health is never even shown to a brain"
 
 
 def test_texts_with_people_but_not_deliveries(tmp_path):
@@ -125,3 +125,22 @@ def test_the_calendar_reads_the_same_all_month():
     asked = []; day = type("D", (), {"between": lambda self, a, b: asked.append((a, b)) or []})()
     for d in (1, 15, 31): list(YourCalendar(day, lambda d=d: datetime(2026, 12, d, 9, 30)).pieces())
     assert len(set(asked)) == 1 and asked[0][0].day == 1 and asked[0][1].day == 1 and asked[0][0] < datetime(2026, 1, 2) and asked[0][1] > datetime(2027, 4, 1)
+
+
+def test_the_map_fills_up_before_anything_is_read(home, tmp_path):
+    for path in ("Documents/School/English/Hamlet essay.txt", "Documents/School/English/Reading log.txt", "Downloads/Internship application.txt", "Documents/thoughts.txt", "Documents/Bank statement.txt"):
+        p = home / path; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("Some words that are long enough to be worth opening and reading in full.")
+    start = datetime(2026, 9, 1, 17); events = [{"what": "Robotics practice", "start": start + timedelta(days=7 * i), "all_day": False, "where": ""} for i in range(12)] + [{"what": "Movie", "start": start, "all_day": False, "where": ""}] + [{"what": "Therapy", "start": start + timedelta(days=i), "all_day": False, "where": ""} for i in range(5)]
+    day = type("D", (), {"between": lambda self, a, b: events})(); m = Mind(tmp_path / "b"); asked = []
+    r = Reader(m, tmp_path / "b", [MacFiles(home, lambda: True), YourCalendar(day)], lambda *a: asked.append(a), lambda: False); r.waiting(); assert asked == [] and r.left > 5, "no brain was needed"
+    place = lambda n: (m.get(n).branch, m.get(n).kind); assert place("Hamlet essay") == ("School", "file") and place("English") == ("School", "topic") and place("robot") == ("Projects", "project") and place("Internship application") == ("Plans", "file") and place("thoughts") == ("Files", "file")
+    assert "English" in m.get("Hamlet essay").links and m.get("Robotics practice").about == "On your calendar 12 times, mostly on Tuesdays." and m.get("Movie") is None and m.get("Therapy") is None and m.get("Bank statement") is None, "one-offs, health and money stay off"
+    n = len(m); m.prune(["thoughts"]); left = r.left; r.waiting(); assert len(m) == n - 1 and r.left == left - 1, "a pruned file isn't put back, or read"
+    g = m.graph(); joined = {i for pair in g["links"] for i in pair}; assert len(joined) == len(g["nodes"]), "every dot hangs on something"
+
+
+def test_people_you_text_are_on_the_map_by_name(tmp_path):
+    talk = lambda who, group, n: (who, group, n, datetime(2026, 12, n), lambda: ["Me: hi"])
+    box = type("B", (), {"stretches": lambda self, days: iter([talk("Priya", "", 1), talk("Priya", "", 9), talk("Someone", "", 2), talk("+1 555", "", 3), talk("Sam", "Lab group", 4)])})(); m = Mind(tmp_path / "b")
+    Reader(m, tmp_path / "b", [YourTexts(box)], lambda *a: None, lambda: False).waiting()
+    assert m.get("Priya").kind == "person" and (m.get("Priya").made, m.get("Priya").seen) == ("2026-12-01", "2026-12-09") and m.get("Lab group").branch == "People" and m.branches() == {"People": 3} and m.get("Priya").about_from == "texts"

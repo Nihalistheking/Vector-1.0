@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from threading import Thread
+from threading import Thread, Timer
 
 import AppKit as A
 import AVFoundation as AV
@@ -106,7 +106,8 @@ class VectorApp(F.NSObject):
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
         self.courses, self.assignments, self.schoolBusy, self.schoolSays = None, None, False, {}
         self.session.facts.add(ABOUT_SCHOOL, "School", lambda: school.in_words(self.courses or [], self.assignments or [], datetime.now().date()))
-        self.mind, self.mindShown = Mind(config.DATA / "brain", self.mindChanged), False
+        self.mindShown = self.mindWaiting = False
+        self.mind = Mind(config.DATA / "brain", self.mindChanged)
         self.talks = YourTalks(config.DATA / "brain" / ".talks")
         self.session.learned_from = self.talks.keep
         self.session.facts.add(re.compile(""), "From your second brain about the user", lambda asked, cloud: recall(self.mind, asked, leave=self.heldBack() if cloud else ()))
@@ -481,10 +482,10 @@ class VectorApp(F.NSObject):
             threadedOpen = lambda: self.bus.send("caption", self.hands.now("open_file", path=target))
             Thread(target=threadedOpen, daemon=True).start()
         elif what == "mind_prune":
-            self.mind.prune([str(v) for v in (value if isinstance(value, list) else [value])][:200])
+            self.mind.prune([str(v) for v in (value if isinstance(value, list) else [value])][:500])
             self.showMind()
         elif what == "mind_restore":
-            self.mind.restore([str(v) for v in (value if isinstance(value, list) else [value])][:200])
+            self.mind.restore([str(v) for v in (value if isinstance(value, list) else [value])][:20_000])
             self.showMind()
         elif what == "open_brain":
             A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.DATA / "brain")))
@@ -612,13 +613,19 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def mindChanged(self) -> None:
-        if self.mindShown:
-            AppHelper.callAfter(self.hud.hear, "mind_new", len(self.mind))
+        if self.mindShown and not self.mindWaiting:  # many can change at once, so they're told together
+            self.mindWaiting = True
+            Timer(1.5, lambda: AppHelper.callAfter(self.tellMind)).start()
+
+    @objc.python_method
+    def tellMind(self) -> None:
+        self.mindWaiting = False
+        self.hud.hear("mind_new", len(self.mind))
 
     @objc.python_method
     def showMind(self) -> None:
         self.hud.hear("mind", self.mind.graph() if len(self.mind) else None)
-        self.hud.hear("mind_pile", {"pruned": self.mind.pruned()[-60:], "suggest": self.mind.worth_pruning()})
+        self.hud.hear("mind_pile", {"pile": self.mind.pile()[:60], "suggest": self.mind.worth_pruning()})
 
     @objc.python_method
     def loadPlugins(self) -> None:
@@ -718,7 +725,7 @@ class VectorApp(F.NSObject):
             AppHelper.callAfter(self.showMind)
             return f"Pruned {found.name}{f' and the {len(gone) - 1} notes on it' if len(gone) > 1 else ''}. It's in the pile for 30 days."
         if do == "unprune":
-            back = self.mind.restore([e["file"] for e in self.mind.pruned() if value.lower() in (e["name"].lower(), e["branch"].lower())])
+            back = self.mind.restore(next((g["files"] for g in self.mind.pile() if g["name"].lower() == value.lower()), []))
             AppHelper.callAfter(self.showMind)
             return f"{back[0] if len(back) == 1 else f'{len(back)} notes'} back where {'it was' if len(back) == 1 else 'they were'}." if back else None
         if do == "routine":

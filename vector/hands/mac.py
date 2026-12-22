@@ -5,6 +5,7 @@ import difflib
 import json
 import logging
 import re
+import ctypes
 import subprocess
 import time
 from pathlib import Path
@@ -131,9 +132,12 @@ def front() -> dict:
     return {"app": str(app.localizedName() or ""), "pid": app.processIdentifier(), "bundle": str(app.bundleIdentifier() or "")} if app else {"app": "", "pid": 0, "bundle": ""}
 
 
+_power = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
+_power.IOPSGetTimeRemainingEstimate.restype = ctypes.c_double
+
+
 def plugged_in() -> bool:
-    out = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=10).stdout
-    return "AC Power" in out
+    return _power.IOPSGetTimeRemainingEstimate() == -2.0  # what macOS says when it isn't running on the battery
 
 
 # Volume and looks

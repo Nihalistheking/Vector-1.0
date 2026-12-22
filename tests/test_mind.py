@@ -1,4 +1,5 @@
 """The second brain, with made-up notes in a throwaway folder."""
+import os
 from datetime import date
 
 import pytest
@@ -140,3 +141,57 @@ def test_what_a_changed_file_no_longer_says_goes(tmp_path):
     m.unlearn([kept[1]]); assert m.worth_pruning()[0]["why"] == "There's nothing left in it."
     old = tmp_path / "old.txt"; old.write_text("x"); m.learn([{"name": "Lab", "kind": "file", "file": str(old)}]); m.learn([{"name": "Lab", "file": str(tmp_path / "copy.txt")}]); assert m.get("lab").file == str(old), "a copy changes nothing"
     old.unlink(); m.learn([{"name": "Lab", "file": str(tmp_path / "new.txt")}]); assert m.get("lab").file.endswith("new.txt"), "a moved file is followed"
+
+
+def test_what_you_prune_never_grows_back_by_itself(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Eli", "kind": "person", "facts": ["Codes for robotics"]}, {"name": "Zoe", "kind": "person", "facts": ["Drives the robot"]}], "texts"); m.prune(["Eli"]); assert m.gone("eli") and not m.gone("zoe")
+    again = Mind(tmp_path / "b"); again.learn([{"name": "Eli", "kind": "person", "facts": ["Likes chess"]}], "texts"); assert again.get("Eli") is None, "reading about it again doesn't bring it back, even after closing Vector"
+    again.learn([{"name": "Eli", "kind": "person", "facts": ["Is my lab partner"]}], "said"); assert again.get("Eli") and not again.gone("Eli"), "but telling it yourself does"
+    again.prune(["Zoe"]); again.restore(again.pile()[0]["files"]); assert again.get("Zoe") and not again.gone("Zoe")
+
+
+def test_a_cut_branch_is_one_thing_in_the_pile_and_all_of_it_comes_back(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": f"Lab {i}", "branch": "School", "facts": [f"Lab {i} was about acid {i}"]} for i in range(300)] + [{"name": "Kite", "branch": "Ideas", "facts": ["Build a kite"]}])
+    m.prune(["Lab 7"]); assert len(m.prune(["School"])) == 300; pile = m.pile(); assert [(g["name"], g["notes"]) for g in pile] == [("School", 299), ("Lab 7", 1)] and len(pile[0]["files"]) == 300
+    m.learn([{"name": "Lab 400", "branch": "School", "facts": ["A new one"]}], "mac"); assert m.get("Lab 400") and m.get("School"), "new things can still grow there"
+    assert len(m.restore(pile[0]["files"])) == 300 and len(m) == 303 and [g["name"] for g in m.pile()] == ["Lab 7"] and m.get("Lab 7") is None, "what was cut before stays cut"
+
+
+def test_a_folder_named_like_a_branch_doesnt_break_it(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "School", "kind": "topic", "branch": "School", "file": "~/Documents/School"}, {"name": "Essay", "kind": "file", "branch": "School", "file": "~/Documents/School/Essay.docx", "links": ["School"]}], "mac")
+    assert m.get("School").kind == "branch" and m.branches() == {"School": 2}; g = m.graph(); at = {n["name"]: i for i, n in enumerate(g["nodes"])}; assert sorted(map(sorted, g["links"])) == sorted([[0, at["School"]], sorted([at["School"], at["Essay"]])])
+
+
+def test_reading_a_file_settles_where_it_belongs(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Draft 3", "kind": "file", "branch": "Files", "file": "~/Documents/Draft 3.docx"}], "mac"); assert m.get("Draft 3").branch == "Files"
+    m.learn([{"name": "Draft 3", "kind": "file", "branch": "School", "about": "An essay on Gatsby.", "file": "~/Documents/Draft 3.docx"}], "mac"); assert m.get("Draft 3").branch == "School" and not (tmp_path / "b" / "Files" / "Draft 3.md").exists() and Mind(tmp_path / "b").get("Draft 3").about == "An essay on Gatsby."
+
+
+def test_looking_for_changes_opens_only_what_changed(tmp_path, monkeypatch):
+    from vector.mind import mind as module
+    m = Mind(tmp_path / "b"); m.learn([{"name": f"Note {i}", "branch": "Ideas", "facts": [f"Idea {i}"]} for i in range(50)]); opened = []; real = module.parse; monkeypatch.setattr(module, "parse", lambda text, name: opened.append(name) or real(text, name))
+    assert m.reload() == 0 and opened == []; p = tmp_path / "b" / "Ideas" / "Note 3.md"; p.write_text(p.read_text().replace("Idea 3", "A better idea")); os.utime(p, (1, 1)); assert m.reload() == 1 and opened == ["Note 3"] and m.get("Note 3").facts[0].text == "A better idea"
+    p.unlink(); assert m.reload() == 1 and m.get("Note 3") is None
+
+
+def test_names_of_health_and_money_things_are_left_out_but_school_isnt():
+    from vector.mind.taste import never_named
+    for name in ("Therapy", "Physical therapy", "Dentist", "Orthodontist appt", "Dr. Lee appointment", "Doctor", "Eye exam", "Annual physical", "sports_physical_form", "Medical-Release-Form", "Immunization record", "Flu shot", "vaccine card", "Health insurance card", "IEP meeting", "Blood work"): assert never_named(name) == "health", name
+    for name in ("Bank statement", "bank_statement_nov", "Tax return 2025", "W-2", "Pay stub", "Invoice 0042", "FAFSA", "Student loan", "2025 taxes", "Robotics budget"): assert never_named(name) == "money", name
+    for name in ("Biology", "How vaccines work", "Gene therapy essay", "Therapy dogs club", "Hospital volunteering", "Physical therapy internship", "Cancer research lab", "AP Psychology", "Physical science", "Basketball clinic", "Anatomy exam", "Counselor meeting", "College counseling", "Chem lab results", "SAT test results", "Economics notes",
+                 "Bill Nye worksheet", "Physics", "Doctors Without Borders essay", "Medical internship", "Stats project", "Bio honors", "English 10", "Shadowing Dr. Lee"): assert never_named(name) == "", (name, never_named(name))
+    for said in ("You had the flu last week", "Priya has physical therapy on Mondays", "Sam sees a therapist", "On Monday you were sick", "You went to the doctor"): assert never(said) == "health", said
+    for said in ("You wrote about gene therapy for biology", "You want to intern at a hospital", "Dr. Lin studies sleep and memory", "You volunteer at the hospital on Saturdays", "You have a therapy dog project"): assert never(said) == "", said
+
+
+def test_notes_that_name_each_other_are_linked(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Priya Shah", "kind": "person", "about": "You text each other."}, {"name": "Sam Lee", "kind": "person", "about": "A friend."}, {"name": "Sam Ortiz", "kind": "person", "about": "A cousin."}, {"name": "Plan", "kind": "topic", "facts": ["Notes for later"]}, {"name": "Spring musical", "kind": "event", "facts": ["Auditions are in January"]}])
+    m.learn([{"name": "Bio poster", "kind": "project", "facts": ["You promised Priya your half", "Sam is printing it", "The plan is to finish before the spring musical"]}]); assert set(m.get("Bio poster").links) == {"Priya Shah", "Spring musical"}, "two people are called Sam, and “plan” is only a word here"
+    m.learn([{"name": "Robotics", "kind": "project", "facts": ["Ava drives the robot"]}]); m.learn([{"name": "Ava", "kind": "person", "facts": ["Likes chess"]}]); assert m.get("Robotics").links == {} and m.join_up() == 1 and "Ava" in m.get("Robotics").links and m.join_up() == 0
+    assert m.without(m.get("Robotics"), ("texts",)).links == {"Ava": ""}
+
+
+def test_every_cluster_hangs_from_its_branch(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Labs", "kind": "topic", "branch": "School", "file": "~/labs"}] + [{"name": f"Lab {i}", "kind": "file", "branch": "School", "file": f"~/labs/{i}", "links": ["Labs"]} for i in range(5)] + [{"name": "Lone", "kind": "file", "branch": "School", "file": "~/lone"}, {"name": "Eli", "kind": "person", "facts": ["Did Lab 3 with you"], "links": ["Lab 3"]}])
+    g = m.graph(); name = [n["name"] for n in g["nodes"]]; ties = {frozenset((name[a], name[b])) for a, b in g["links"]}; assert name[0] == "You"
+    assert {frozenset(x) for x in (("School", "Labs"), ("School", "Lone"), ("You", "School"), ("You", "People"), ("People", "Eli"), ("Labs", "Lab 3"), ("Eli", "Lab 3"))} <= ties and frozenset(("School", "Lab 3")) not in ties

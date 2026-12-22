@@ -1,4 +1,4 @@
-# Vector 1.4
+# Vector 1.5
 
 A voice assistant that lives on this Mac, with a holographic screen. Hold a key, talk, and it answers out loud, or does it.
 
@@ -25,7 +25,23 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Music | "Play Clair de Lune" "Put on something for studying" "Next song" "What's playing?" |
 | Code | "Fix the bug in my robot project" |
 | The web | "Open Gmail in my school account" picks one of your Chrome accounts. "In your own browser, look up…" uses Vector's |
+| Your second brain | "What do I owe people right now?" "What do you know about Priya?" "Open my second brain" "Prune my old lab notes" "Bring back lab notes" |
 | Itself | "What can you do?" "Panels off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |
+
+## Your second brain
+
+Everything Vector knows about you, as notes that link to each other. **Brain** in the app shows them as a map, or as timelines with a
+branch for each part of your life.
+
+- **It fills itself.** Files, people and calendar show up by name within a minute. Then Qwen4 reads what they say, on this Mac, whenever you've
+  left it alone for five minutes and it's plugged in. It stops the moment you touch the Mac. Turn it off under Controls.
+- **What you say counts too.** Tell it something lasting and it's saved. Each question brings along the few notes it needs.
+- **Pruning.** Click a note, or drag across a branch in Timelines. Pruned notes wait 30 days, then go to your Trash. Reading a file again never
+  brings them back, but you can. Every Sunday evening it says if there's something worth pruning.
+- **Never saved:** health, money, arguments and drama, passwords. That check is code, in `vector/mind/taste.py`. Files and events that are clearly about
+  health or money aren't even opened.
+- **Google accounts.** Export one at takeout.google.com (Drive, Mail and Calendar) and drop the download on the window. Only mail you sent is kept.
+- **They're plain files.** One Markdown note each in `data/brain`, so Obsidian can open the folder. Change one by hand and Vector picks it up.
 
 ## Which brain answers
 
@@ -41,7 +57,7 @@ They're code in `vector/hands/safety.py`, not instructions to an AI.
 
 - **Never:** passwords, card details and banking pages, deleting anything for good, handing in schoolwork, system files.
 - **Asks first:** sending, sharing, buying, changing or trashing something you have, and commands while coding.
-- **Private:** texts are read on this Mac and never sent to Claude. Apps under "Hidden from Claude" in Controls are kept from it, and you can add your own.
+- **Private:** your texts are read on this Mac, and Claude never sees them. It can use notes your second brain made from them, unless you turn that off under Controls. Apps under "Hidden from Claude" in Controls are kept from it, and you can add your own.
 - **Stop** ends everything, including anything already on its way.
 
 ## Permissions
@@ -60,8 +76,8 @@ macOS asks for these in Vector's name. Controls shows which are on.
 
 ## Where things are kept
 
-`data/` holds what you choose and what Vector remembers: `choices.json`, `alerts.json`, `memory.md`, `routines.json`, and
-`browser/`, the profile of Vector's own Chrome. Only your
+`data/` holds what you choose and what Vector remembers: `choices.json`, `alerts.json`, `memory.md`, `routines.json`,
+`brain/`, and `browser/`, the profile of Vector's own Chrome. Only your
 account can read them and git ignores them. Logins are in your Mac's Keychain. `settings.toml` has the rest, such as the voice and
 the keys. Restart Vector after changing it.
 
@@ -73,6 +89,7 @@ the keys. Restart Vector after changing it.
 | Voice | `vector/voice` | Kokoro speaks, British by default. Also the chimes |
 | Brain | `vector/brain` | Qwen4 35B, Claude, and `picker.py`, which chooses between them |
 | Hands | `vector/hands` | Everything it can do, behind the safety check |
+| Mind | `vector/mind` | Your second brain: notes, search, reading, pruning and the map |
 | Keys | `vector/keys` | Talk and stop keys |
 | Screen | `vector/hud` | The orb, the panels over your desktop and the app window |
 | Core | `vector/core` | The conversation, commands, alerts, routines and memory |
@@ -80,7 +97,7 @@ the keys. Restart Vector after changing it.
 To add your own part, write a class like the one in that folder's `base.py`, then set `engine = "your_module:YourClass"` in
 `settings.toml`. To give Vector a new ability, drop a Python file into `plugins/`. `plugins/README.md` shows how, and `dice.py` is an example.
 
-The screen is plain web code in `vector/hud/web`: `core.js` draws the sphere, `hud.js` has the screens and `sample.js` is a
+The screen is plain web code in `vector/hud/web`: `core.js` draws the sphere, `mind.js` the map and timelines, `hud.js` has the screens and `sample.js` is a
 made-up school day. Open `index.html` in a browser to try it without the app.
 
 ## Check it

@@ -22,7 +22,7 @@ from pathlib import Path
 from ..core.choices import read_file, save_file
 from ..hands import files
 from .sources import BORING, READS, Piece, hash_text, squeeze
-from .taste import never
+from .taste import never, never_named
 
 log = logging.getLogger("vector.mind")
 YEARS = 2
@@ -128,7 +128,7 @@ class Takeout:
             what, at, where = (re.search(rf"^{k}[^:\n]*:(.*)$", block, re.M) for k in ("SUMMARY", "DTSTART", "LOCATION"))
             if what and at and (m := re.match(r"(\d{8})", at[1])):
                 day = datetime.strptime(m[1], "%Y%m%d")
-                if day > datetime.now() - timedelta(days=365 * YEARS):
+                if day > datetime.now() - timedelta(days=365 * YEARS) and not never_named(what[1]):
                     line = f"{day:%B %-d}: {what[1].strip()}" + (f", at {where[1].strip()[:60]}" if where and where[1].strip() else "") + (" (repeats)" if "RRULE" in block else "")
                     months[f"{day:%Y-%m}"].append(line.replace("\\,", ",").replace("\\n", " "))
                     n += 1
@@ -159,7 +159,7 @@ class Takeout:
 
 def _worth(name: str, size: int) -> bool:
     p = Path(name)
-    return name.startswith("Drive/") and p.suffix.lower() in READS and 60 < size < BIGGEST and not BORING.match(p.stem) and not re.search(r"passwords?\b", p.name, re.I)
+    return name.startswith("Drive/") and p.suffix.lower() in READS and 60 < size < BIGGEST and not BORING.match(p.stem) and not never_named(p.stem) and not re.search(r"passwords?\b", p.name, re.I)
 
 
 def _name(path: Path) -> str:

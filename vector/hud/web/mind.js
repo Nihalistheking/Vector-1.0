@@ -57,7 +57,9 @@ function MindMap(canvas, text, on = {}) {
     const rand = (seed => () => (seed = Math.imul(seed ^ seed >>> 15, seed | 1), seed ^= seed + Math.imul(seed ^ seed >>> 7, seed | 61), ((seed ^ seed >>> 14) >>> 0) / 4294967296))(7);
     near = nodes.map(() => []); links.forEach(([a, b]) => { near[a].push(b); near[b].push(a); });
     nodes.forEach((n, i) => { n.i = i; n.deg = near[i].length; n.seed = rand(); n.kids = []; n.level = i === 0 ? 0 : n.kind === 'branch' ? 1 : n.deg > 4 ? 2 : 3; });
-    for (const n of nodes) { if (!n.i) continue; const up = near[n.i].filter(j => nodes[j].level < n.level).sort((a, b) => nodes[b].level - nodes[a].level || nodes[b].deg - nodes[a].deg)[0] ?? 0; n.up = up; nodes[up].kids.push(n.i); }
+    for (const n of nodes) if (n.i) n.up = near[n.i].filter(j => nodes[j].level < n.level).sort((a, b) => nodes[b].level - nodes[a].level || nodes[b].deg - nodes[a].deg)[0];
+    for (let left = nodes.filter(n => n.i && n.up === undefined), was = -1; left.length && left.length !== was;) { was = left.length; left = left.filter(n => { const j = near[n.i].find(j => j && nodes[j].up !== undefined); if (j !== undefined) n.up = nodes[j].level < 3 ? j : nodes[j].up; return j === undefined; }); }
+    for (const n of nodes) if (n.i) nodes[n.up ??= 0].kids.push(n.i);  // a note with no bigger neighbour sits with whatever it's linked to
     const big = nodes.filter(n => n.level < 3), hubs = big.filter(n => n.level === 1);
     big.forEach(n => { const seeds = n.kids.filter(k => nodes[k].level === 3).length; n.r = 12 + 8.4 * Math.sqrt(seeds); });
     hubs.sort((a, b) => b.kids.length - a.kids.length).forEach((n, i) => { const a = i * 2.399963 + .5, r = 250 + 62 * Math.sqrt(i * 3); n.x = Math.cos(a) * r * 1.25; n.y = Math.sin(a) * r * .86; });
@@ -169,9 +171,10 @@ function MindTree(stage, canvas, on = {}) {
   const pen = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches, room = {left: 0, right: 0, top: 70, bottom: 150};
   let W = 0, H = 0, ratio = 1, strands = [], running = false, frame = 0, last = 0, T = 0, grown = 0, hover = null, chosen = null, slash = null, embers = [], burning = null, base = [0, 0], flagged = new Set();
   const mix = (a, b, t) => a + (b - a) * t, ease = t => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3), hash = s => { let h = 7; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000; };
+  const spread = (list, most = 280) => list.length <= most ? list : list.filter((_, i) => !i || Math.floor(i * most / list.length) !== Math.floor((i - 1) * most / list.length));  // some from every part of a very full branch
   function load(d) {
     const by = {}; d.nodes.forEach((n, i) => { if (n.branch && n.kind !== 'branch') (by[n.branch] ??= []).push({...n, i}); }); const days = d.nodes.map(n => n.day).filter(Boolean), lo = Math.min(...days), hi = Math.max(...days), kept = chosen?.name;
-    strands = Object.entries(by).sort((a, b) => b[1].length - a[1].length).map(([name, notes], k) => ({name, k, seed: hash(name), notes: notes.sort((a, b) => a.day - b.day).slice(-260).map(n => ({...n, t: .36 + .61 * (n.day - lo) / Math.max(1, hi - lo), off: (hash(n.name) - .5) * 2})), count: notes.length, fibers: Math.min(8, 2 + Math.round(Math.sqrt(notes.length) * .55)), big: notes.filter(n => ['topic', 'class', 'project'].includes(n.kind)).slice(-4).map(n => n.name)}));
+    strands = Object.entries(by).sort((a, b) => b[1].length - a[1].length).map(([name, notes], k) => ({name, k, seed: hash(name), notes: spread(notes.sort((a, b) => a.day - b.day)).map(n => ({...n, t: .36 + .61 * (n.day - lo) / Math.max(1, hi - lo), off: (hash(n.name) - .5) * 2})), count: notes.length, fibers: Math.min(8, 2 + Math.round(Math.sqrt(notes.length) * .55)), big: notes.filter(n => ['topic', 'class', 'project'].includes(n.kind)).slice(-4).map(n => n.name)}));
     chosen = strands.find(s => s.name === kept) || null; place();
   }
   function place() {
@@ -198,7 +201,7 @@ function MindTree(stage, canvas, on = {}) {
     if (slash) { pen.strokeStyle = 'rgba(255,177,77,.95)'; pen.lineWidth = 2.5; pen.beginPath(); pen.moveTo(slash.x, slash.y); pen.lineTo(slash.x2, slash.y2); pen.stroke(); }
     pen.globalCompositeOperation = 'source-over'; pen.textBaseline = 'middle'; pen.textAlign = 'center';
     const tag = (text, x, y, size, strong, warm) => { pen.font = `${strong ? 500 : 400} ${size}px -apple-system, system-ui, "Segoe UI", Roboto, sans-serif`; const w = pen.measureText(text).width + 26, h = size + 17; x = Math.max(room.left + w / 2 + 4, Math.min(W - room.right - w / 2 - 4, x)); pen.beginPath(); pen.roundRect(x - w / 2, y - h / 2, w, h, 9); pen.fillStyle = warm ? 'rgba(70,40,10,.94)' : strong ? 'rgba(20,84,118,.94)' : 'rgba(7,38,56,.92)'; pen.fill(); pen.fillStyle = warm ? '#ffcf94' : '#f0fbff'; pen.fillText(text, x, y + .5); const edge = pen.createLinearGradient(x - w / 2, 0, x + w / 2, 0), c = warm ? '255,177,77' : '170,232,255'; edge.addColorStop(0, `rgba(${c},0)`); edge.addColorStop(.5, `rgba(${c},.95)`); edge.addColorStop(1, `rgba(${c},0)`); pen.fillStyle = edge; pen.fillRect(x - w / 2, y - h / 2 - .5, w, 1.6); return [x - w / 2, y - h / 2, w, h]; };
-    for (const s of strands) { const fire = burning?.name === s.name ? burning.k : 0; if (g < .75 || fire > .3) { s.box = null; continue; } const [x, y] = along(s, 1); pen.globalAlpha = Math.min(1, (g - .75) * 4) * (chosen && chosen !== s ? .5 : 1) * (1 - fire * 3); s.box = tag(`${s.name}  ${s.count}`, x, y - 6, 14, chosen === s || hover?.s === s && !hover.n, fire > 0); }
+    for (const s of strands) { const fire = burning?.name === s.name ? burning.k : 0; if (g < .75 || fire > .3) { s.box = null; continue; } const [x, y] = along(s, 1); pen.globalAlpha = Math.min(1, (g - .75) * 4) * (chosen && chosen !== s ? .5 : 1) * (1 - fire * 3); s.box = tag(`${s.name}  ${s.count.toLocaleString()}`, x, y - 6, 14, chosen === s || hover?.s === s && !hover.n, fire > 0); }
     pen.globalAlpha = 1; if (hover?.n && hover.n.x) tag(hover.n.name, hover.n.x, hover.n.y - 24, 13, true, flagged.has(hover.n.name));
   }
   function step(t) {

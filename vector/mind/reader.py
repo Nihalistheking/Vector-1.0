@@ -15,6 +15,7 @@ from threading import Event, Lock, Thread
 from ..hands.mac import Trouble
 from .learn import take_in
 from .mind import Mind
+from .notes import key
 from .sources import Piece
 
 log = logging.getLogger("vector.mind")
@@ -57,16 +58,31 @@ class Reader:
         lines = []
         for source in self._sources:
             try:
-                new = [p for p in source.pieces() if done.get(p.id) != p.stamp]
+                found = list(source.pieces())
+                self._sketch(found)
             except Exception:
                 log.warning("Couldn't look through %s", type(source).__name__, exc_info=True)
                 continue
+            new = [p for p in found if done.get(p.id) != p.stamp and not (p.title and self._mind.gone(p.title))]
             lines.append(sorted(new, key=lambda p: -p.stamp))
         turn, longest = [], max(map(len, lines), default=0)
         for i in range(longest):
             turn += [line[i] for line in lines if i < len(line)]
         self.left = len(turn)
         return turn
+
+    def _sketch(self, pieces: list[Piece]) -> None:
+        """Puts everything on the map by name, before any of it is read. What each one says is filled in later."""
+        new: dict[str, dict] = {}
+        for p in pieces:
+            for seed in p.seeds:
+                if not self._mind.get(seed["name"]):
+                    when = seed.get("when") or p.day
+                    s = new.setdefault(key(seed["name"]), {**seed, "when": when, "seen": when})
+                    s["when"], s["seen"] = min(s["when"], when), max(s["seen"], when)
+        items = sorted(new.values(), key=lambda s: s["when"])
+        for i in range(0, len(items), 100):  # a few at a time, so a question never has to wait for all of them
+            self._mind.learn(items[i:i + 100], pieces[0].source)
 
     def _mark(self, piece: Piece, how: str) -> None:
         with self._open() as db:
@@ -88,6 +104,7 @@ class Reader:
         self.now = ""
         self._told(self.state())
         if finished:
+            self._mind.join_up()
             log.info("Read %d things for your second brain, %s to go", finished, self.left)
         self._rest()
         return finished
@@ -138,9 +155,15 @@ class Reader:
 
     def run(self, on: Callable[[], bool]) -> None:
         """Runs for as long as Vector does. Call it on its own thread."""
+        looked = False
         while True:
             time.sleep(15)
             try:
+                if on() and not looked:
+                    looked = True
+                    self.waiting()
+                    log.info("Your second brain knows of %d things, and %s are waiting to be read", len(self._mind), self.left)
+                    self._told(self.state())
                 if on() and self._may():
                     if self.read_for_a_while() == 0 and not self.left:
                         time.sleep(900)  # all caught up, so look again later

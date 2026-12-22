@@ -5,13 +5,15 @@ import logging
 import os
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..hands import files, safety
+from .mind import UNSORTED
+from .taste import never_named
 
 log = logging.getLogger("vector.mind")
 PAGE = 6_500  # characters the local brain reads at once
@@ -31,10 +33,31 @@ class Piece:
     file: str = ""
     title: str = ""
     own_dates: bool = False      # True when the words themselves say what day each part is from
+    seeds: list[dict] = field(default_factory=list)  # notes it can start before it's even read, from names alone
 
     @property
     def day(self) -> str:
         return datetime.fromtimestamp(self.stamp).date().isoformat()
+
+
+_ROBOTS = re.compile(r"\b(robot\w*|ftc|frc|vex|lego league)\b", re.I)
+_AHEAD = re.compile(r"\b(intern\w*|resum[eé]|cover letter|college|application|scholarship|volunteer\w*|job)\b", re.I)
+_SCHOOLISH = re.compile(r"\b(school|class(?:es)?|homework|hw|essays?|english|maths?|algebra|geometry|(?:pre)?calc(?:ulus)?|stat(?:istic)?s|bio(?:logy)?|chem(?:istry)?|physics|science|history|gov(?:ernment)?|econ(?:omics)?|"
+                        r"spanish|french|latin|lit(?:erature)?|labs?|study|worksheets?|units?|chapters?|quiz(?:zes)?|exams?|p?sat|act|ap|honou?rs|freshman|sophomore|junior|senior|\d+(?:th|st|nd|rd) grade|semester|syllabus|rubric|assignments?)\b", re.I)
+_PLAIN_FOLDERS = {"documents", "desktop", "downloads", "icloud drive", "google drive", "my drive", "onedrive", "dropbox", "new folder", "untitled folder", "misc", "stuff", "files", "other"}
+
+
+def _place(path: Path, home: Path, code: bool = False) -> str:
+    """Which part of your life a file belongs to, going by its name and folders. It's only a start: reading it settles it."""
+    where = re.sub(r"[_\-.]+", " ", " / ".join(path.relative_to(home).parts if path.is_relative_to(home) else path.parts))
+    return "Projects" if code or _ROBOTS.search(where) else "Plans" if _AHEAD.search(where) else "School" if _SCHOOLISH.search(where) else UNSORTED
+
+
+def _seeds(path: Path, home: Path, code: bool = False) -> list[dict]:
+    branch, folder = _place(path, home, code), path.parent
+    kept = folder != home and folder.name.lower() not in _PLAIN_FOLDERS
+    return [*([{"name": folder.name, "kind": "topic", "branch": branch, "file": files.short(folder)}] if kept else []),
+            {"name": path.name if code else path.stem, "kind": "project" if code else "file", "branch": branch, "file": files.short(path), "links": [folder.name] if kept else []}]
 
 
 def squeeze(text: str, most: int = PAGE) -> str:
@@ -72,10 +95,10 @@ class MacFiles:
         if depth and any(e.name in PROJECT for e in inside):
             log_ = folder / ".git" / "logs" / "HEAD"  # changes when you commit, not each time something looks at the folder
             newest = max([e.stat(follow_symlinks=False).st_mtime for e in inside if not e.name.startswith(".")] + ([log_.stat().st_mtime] if log_.exists() else []), default=0)
-            yield Piece(f"project:{folder}", newest, f"A code project in a folder called “{folder.name}”", lambda: self._project(folder), file=files.short(folder), title=folder.name)
+            yield Piece(f"project:{folder}", newest, f"A code project in a folder called “{folder.name}”", lambda: self._project(folder), file=files.short(folder), title=folder.name, seeds=_seeds(folder, self._home, True))
             return
         for e in sorted(inside, key=lambda e: e.name.lower()):
-            if e.name.startswith((".", "~$")) or e.is_symlink():
+            if e.name.startswith((".", "~$")) or e.is_symlink() or never_named(Path(e.name).stem):  # health and money are never even opened
                 continue
             path = Path(e.path)
             if e.is_dir(follow_symlinks=False) and path.suffix.lower() != ".pages":
@@ -84,7 +107,7 @@ class MacFiles:
             elif path.suffix.lower() in READS and not BORING.match(path.stem) and safety.file("read", path, home=self._home).what != safety.NEVER:
                 s = e.stat(follow_symlinks=False)
                 if 60 < s.st_size < 60_000_000 or path.suffix.lower() == ".pages":
-                    yield Piece(f"file:{path}", s.st_mtime, f"A {path.suffix[1:].upper()} file called “{path.stem}”, in the folder “{path.parent.name}”", lambda path=path: squeeze(files.read(str(path), 400_000)), file=files.short(path), title=path.stem)
+                    yield Piece(f"file:{path}", s.st_mtime, f"A {path.suffix[1:].upper()} file called “{path.stem}”, in the folder “{path.parent.name}”", lambda path=path: squeeze(files.read(str(path), 400_000)), file=files.short(path), title=path.stem, seeds=_seeds(path, self._home))
 
     @staticmethod
     def _project(folder: Path) -> str:
@@ -114,7 +137,9 @@ class YourCalendar:
         month = self._now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         months: dict[str, list[dict]] = defaultdict(list)
         for x in self._day.between((month - timedelta(days=360)).replace(day=1), (month + timedelta(days=155)).replace(day=1)):  # whole months, so they don't change each day
-            months[f"{x['start']:%Y-%m}"].append(x)
+            if not never_named(x["what"]):
+                months[f"{x['start']:%Y-%m}"].append(x)
+        seeds = self._regulars([x for items in months.values() for x in items])
         for month, items in sorted(months.items(), reverse=True):
             again = defaultdict(list)
             for x in items:
@@ -126,7 +151,20 @@ class YourCalendar:
                 days = ", ".join(f"{x['start']:%a %b %-d}" for x in times[:8]) + (f" and {len(times) - 8} more" if len(times) > 8 else "")
                 lines.append(f"{what}: {days}, {clock}" + (f", at {first['where'].splitlines()[0][:60]}" if first["where"] else ""))
             text = "\n".join(lines)
-            yield Piece(f"calendar:{month}", float(abs(hash_text(text)) % 10**9), f"Their calendar for {datetime.strptime(month, '%Y-%m'):%B %Y}", lambda text=text: squeeze(text), source="calendar", own_dates=True)
+            yield Piece(f"calendar:{month}", float(abs(hash_text(text)) % 10**9), f"Their calendar for {datetime.strptime(month, '%Y-%m'):%B %Y}", lambda text=text: squeeze(text), source="calendar", own_dates=True, seeds=seeds)
+            seeds = []
+
+    def _regulars(self, events: list[dict]) -> list[dict]:
+        """What keeps coming back, such as practice or lessons."""
+        often, today_ = defaultdict(list), f"{self._now():%Y-%m-%d}"
+        for x in events:
+            often[x["what"]].append(x["start"])
+        out = []
+        for what, times in often.items():
+            if len(times) >= 3:
+                day, n = Counter(f"{t:%A}" for t in times).most_common(1)[0]
+                out.append({"name": what, "kind": "event", "branch": "Plans", "when": min(f"{min(times):%Y-%m-%d}", today_), "about": f"On your calendar {len(times)} times" + (f", mostly on {day}s." if n * 2 > len(times) else ".")})
+        return out
 
 
 class YourTexts:
@@ -137,7 +175,9 @@ class YourTexts:
     def pieces(self) -> Iterator[Piece]:
         for who, group, first, last, read in self._inbox.stretches(self._days):
             where = f"a group chat called “{group}”" if group else f"texts between them and {who}"
-            yield Piece(f"texts:{first}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is. Lines in [brackets] say which day it was", lambda read=read: squeeze("\n".join(read())), source="texts", own_dates=True)
+            named = group or (who if who != "Someone" and re.search(r"[^\W\d_]", who) else "")
+            seeds = [{"name": named, "kind": "topic" if group else "person", "branch": "People", "about": "A group chat you're in." if group else "You text each other."}] if named else []
+            yield Piece(f"texts:{first}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is. Lines in [brackets] say which day it was", lambda read=read: squeeze("\n".join(read())), source="texts", own_dates=True, seeds=seeds)
 
 
 class YourTalks:
