@@ -24,7 +24,9 @@ from .brain.switchboard import Switchboard
 from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
+from .core import host
 from .core.choices import Choices, read_file, save_file
+from .core.jobs import Jobs
 from .core.facts import ABOUT_SCHOOL, ABOUT_THE_BRIEFING, ABOUT_YOUR_DAY, HOW_TO_BRIEF, Facts
 from .core.notebook import Notebook
 from .core.mac import MacStats
@@ -134,6 +136,14 @@ class VectorApp(F.NSObject):
             self.brains.cloud.hands = self.hands
             self.hands.coder = self.brains.cloud.workshop
         self.hands.browser, self.hands.courses = Browser(config.DATA / "browser"), lambda: self.courses
+        self.jobs = Jobs(lambda job: AppHelper.callAfter(self.jobChanged, job), lambda job: AppHelper.callAfter(self.jobDone, job))
+        self.hands.jobs, self.hands.errand = self.jobs, self.brains.cloud and self.brains.cloud.job
+        self.parts, self.brokenParts = host.load(self)
+        for name, part in self.parts.items():
+            if part.about:
+                self.session.facts.add(part.about, name.capitalize(), part.notes)
+        self.hands.extra = [t for part in self.parts.values() for t in part.tools()]
+        self.session.rules = tuple(part.rule for part in self.parts.values() if part.rule)
         self.loadPlugins()
         self.mailSeen: set[str] | None = None
         self.session.call_you = self.choices.call_you
@@ -177,7 +187,7 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def keyLogic(self) -> KeyLogic:
-        return KeyLogic(self.choices.now["talk"], self.settings["keys"]["stop"], self.session.talk_down, self.session.talk_up, self.session.talk_abort, self.session.stop)
+        return KeyLogic(self.choices.now["talk"], self.settings["keys"]["stop"], self.session.talk_down, self.session.talk_up, self.session.talk_abort, self.stopEverything)
 
     # What happens to Vector.
     @objc.python_method
@@ -192,6 +202,7 @@ class VectorApp(F.NSObject):
             self.chime("open")
             self.showClaude()
             self.setWake()
+            Thread(target=self.startParts, name="parts", daemon=True).start()
         elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?") and "released" in self.session.last_turn.marks:
             self.wake.listen_now()  # it asked you something, rather than reading out someone's text
 
@@ -337,6 +348,58 @@ class VectorApp(F.NSObject):
         elif entry["how"] == "done" and entry["what"] == "remember":
             self.memoryChanged()
 
+    # Work in the background
+    @objc.python_method
+    def jobCard(self, job, stay: float) -> dict:
+        ended = {"done": "Done", "failed": "It ran into a problem", "stopped": "Stopped"}.get(job.how)
+        return {"id": f"job:{job.id}", "kind": "job", "title": ended or "Working on it", "what": job.title, "steps": [] if ended else job.steps[-3:], "note": job.says, "done": job.how == "done", "warn": job.how == "failed",
+                "stay": stay, "talk": False, "buttons": [] if ended else [{"text": "Stop it", "do": "stop_job", "value": job.id}]}
+
+    @objc.python_method
+    def jobChanged(self, job) -> None:
+        self.hud.hear("jobs", [j.for_screen() for j in self.jobs.all[-12:]])
+        if job.how == "going" and (not job.steps or self.hud.is_up(f"job:{job.id}")):  # it shows when it starts, and keeps up if you've kept it on screen
+            self.hud.pop(self.jobCard(job, 8))
+
+    @objc.python_method
+    def jobDone(self, job) -> None:
+        if job.how == "stopped":
+            self.hud.drop(f"job:{job.id}")
+            return
+        self.hud.pop(self.jobCard(job, 20))
+        self.session.announce(job.says or f"{job.title} is done.")
+
+    @objc.python_method
+    def stopEverything(self) -> None:
+        self.session.stop()
+        self.jobs.stop()
+
+    @objc.python_method
+    def startParts(self) -> None:
+        """Once Vector is ready, so nothing they do slows down opening."""
+        for name, part in self.parts.items():
+            try:
+                part.start()
+            except Exception:
+                log.exception("The %s part couldn't start", name)
+
+    @objc.python_method
+    def askParts(self, text: str) -> str | None:
+        """Whatever you're in the middle of, such as a quiz, hears you first."""
+        for name, part in self.parts.items():
+            try:
+                if part.wants(text):
+                    return part.reply(text) or None
+            except Exception:
+                log.exception("The %s part couldn't reply", name)
+        for name, part in self.parts.items():
+            try:
+                if said := part.answer(text):
+                    return said
+            except Exception:
+                log.exception("The %s part couldn't answer", name)
+        return None
+
     # Pop-ups
     @objc.python_method
     def popFor(self, said: str) -> None:
@@ -347,6 +410,7 @@ class VectorApp(F.NSObject):
             chosen = [cards.day(self.day.items, now) if cards.ABOUT_TODAY.search(said_plainly) else None,
                       cards.grades(courses, said) if cards.ABOUT_GRADES.search(said) else None,
                       cards.due(courses, self.assignments, now.date()) if cards.ABOUT_DUE.search(said) else None, cards.note(self.mind, said)]
+            chosen += [c for part in self.parts.values() for c in part.cards(said)]
         except Exception:
             log.exception("Couldn't make a pop-up")
             return
@@ -504,7 +568,13 @@ class VectorApp(F.NSObject):
         elif what == "ask" and str(value).strip():
             self.session.ask(str(value).strip()[:4000])
         elif what == "stop":
-            self.session.stop()
+            self.stopEverything()
+        elif what == "stop_job":
+            for job in [j for j in self.jobs.going() if str(j.id) == str(value)]:
+                job.cancel.set()
+        elif what == "part":
+            if part := self.parts.get(str(value.get("name"))):
+                part.told(str(value.get("what")), value.get("value"))
         elif what == "choice":
             self.choose(str(value["key"]), value["value"])
         elif what == "alerts":
@@ -556,6 +626,9 @@ class VectorApp(F.NSObject):
             Thread(target=self.hands.browser.show, daemon=True).start()
         elif what == "showing":
             self.mindShown = value == "mind"
+            if value in ("school", "people"):
+                for name, part in self.parts.items():
+                    self.hud.hear("part", {"name": name, "data": part.data()})
             if self.mindShown:
                 Thread(target=lambda: AppHelper.callAfter(self.showMind), daemon=True).start()
         elif what == "mind_note" and (found := self.mind.details(str(value))):
@@ -760,6 +833,8 @@ class VectorApp(F.NSObject):
             self.session.keep_private()
             texts = self.inbox.recent(30 if who else 4)
             return texting.aloud(texts, who) if texts is not None else "I can't read your texts until Full Disk Access is on. You can turn it on under Controls."
+        if said := self.askParts(text):
+            return said
         if sending := texting.wants_sending(text):
             self.session.keep_private()
             return self.sendText(*sending)
@@ -767,7 +842,7 @@ class VectorApp(F.NSObject):
         if command is None:
             return instant.answer(text)
         if command.do == "stop":
-            self.session.stop()
+            self.stopEverything() if re.search(r"\b(?:everything|all)\b", text, re.I) else self.session.stop()
         elif command.do == "panels":
             AppHelper.callAfter(self.choose, "panels", command.value)
         elif command.do == "open":
@@ -974,7 +1049,7 @@ class VectorApp(F.NSObject):
         self.choose("panels", not self.choices.now["panels"])
 
     def stopAll_(self, _):
-        self.session.stop()
+        self.stopEverything()
 
     def pickBrain_(self, sender):
         self.choose("brain", str(sender.representedObject()))

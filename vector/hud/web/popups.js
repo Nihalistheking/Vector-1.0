@@ -148,7 +148,7 @@ addEventListener('pointerup', () => { if (!held) return; const {k, far, trail} =
 addEventListener('click', e => {
   const b = e.target.closest('button,.row.go'), k = b && [...cards.values()].find(c => c.box.contains(b)); if (!k) return;
   if (b.dataset.tool === 'close') return drop(k.id); if (b.dataset.tool === 'pin') { k.pinned = !k.pinned; k.box.classList.toggle('pinned', k.pinned); b.textContent = k.pinned ? 'Kept' : 'Keep'; k.left = k.stay; return drawBeam(k); }
-  if (b.dataset.open) return tell('pop_open', b.dataset.open); if (b.dataset.act) { const [what, value] = JSON.parse(b.dataset.act); tell(what, value); if (!/music|timer/.test(what)) drop(k.id); }
+  if (b.dataset.open) return tell('pop_open', b.dataset.open); if (b.dataset.act) { const [what, value] = JSON.parse(b.dataset.act); k.data.part ? tell('part', {name: k.data.part, what, value}) : tell(what, value); if (!/music|timer/.test(what)) drop(k.id); }
 });
 addEventListener('resize', layout);
 

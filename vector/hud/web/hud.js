@@ -258,6 +258,7 @@ const SCREENS = {
     return aside('Activity', 'What was said, what Vector did, and what it remembers. All of it stays on this Mac.') + `<div class="main"><div class="cols">
       ${plain('Conversation', talks.length ? talks.map(t => `<div class="talk"><div class="row"><span class="soft">${esc(t.you)}</span><span class="soft" style="font-size:14px">${esc(t.at)}</span></div><div>${esc(t.say)}</div>${t.brain ? `<div class="by">${esc(t.brain)}</div>` : ''}</div>`).join('') : '<p class="soft">Nothing yet. It’s cleared each time you close Vector.</p>', 'big c7')}
       <div class="c5" style="display:flex;flex-direction:column;gap:18px">
+      ${live.jobs?.length ? plain('In the background', [...live.jobs].reverse().map(j => `<div class="row" style="align-items:center"><span>${esc(j.title)}<br><span class="soft" style="font-size:14px">${esc(j.how === 'going' ? j.steps.at(-1) || 'Starting' : j.says || {done: 'Done', stopped: 'Stopped', failed: 'It ran into a problem'}[j.how])}</span></span>${j.how === 'going' ? `<button data-tell="stop_job" data-value="${j.id}">Stop</button>` : `<span class="${j.how === 'failed' ? 'warn' : 'soft'}" style="font-size:14px">${j.how === 'done' ? 'Done' : ''}</span>`}</div>`).join('')) : ''}
       ${plain('Done on your Mac', (did.length ? did.slice(0, 12).map(d => `<div class="row"><span>${esc(name(d))}<br><span class="soft" style="font-size:14px">${esc(given(d))}</span></span><span class="${d.how === 'done' ? 'soft' : 'warn'}" style="font-size:14px">${d.how === 'done' ? esc(when(d)) : esc(d.how)}</span></div>`).join('') + '<button data-tell="undo">Undo the last file change</button>' : '<p class="soft">Nothing yet. Every app, page and file it touches is listed here.</p>'), '')}
       ${plain('What Vector remembers', (facts.length ? facts.map(f => `<div class="row"><span>${esc(f)}</span><button class="slight" style="margin:0" data-tell="forget" data-value="${esc(f)}">Forget</button></div>`).join('') : '<p class="soft">Nothing yet. Say “remember that…” and it will.</p>') + '<button data-tell="open_memory">Open as a note</button>', '')}</div></div></div>`; },
   workflow: () => aside('How it works', 'Pick something, and watch where it goes.') + `<div class="main"><div class="cols">
@@ -465,6 +466,7 @@ const HEAR = {
   heard(text) { if (live.turn) { live.turn.title = text; } live.talks = [...live.talks, {you: text, say: '', at: pretty(minute())}].slice(-60); speak('', text); if (bridge) { layout(); focus(about(text)); } },
   pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); if (live.talks.length) live.talks.at(-1).brain = live.turn.brain; live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
   step,
+  jobs(d) { live.jobs = d; layout(); if (screen === 'activity') redraw('activity'); },
   did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
   part(d) { (live.parts ??= {})[d.name] = d.data; const p = PARTS[d.name]; if (p && onTab[p.place] === d.name && screen === p.place) redrawPart(d.name); },
   tab(name) { if (onTab[screen] !== undefined) { onTab[screen] = name; redraw(screen); } },

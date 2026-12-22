@@ -15,7 +15,7 @@ from ..ears.base import SAMPLE_RATE
 from ..ears.wake import without_name
 from ..voice.base import SAMPLE_RATE as VOICE_RATE
 from .bus import Bus
-from .text import Sentences, speakable, strip_working, without, without_working
+from .text import Sentences, speakable, strip_working, without, without_cards, without_working
 
 log = logging.getLogger("vector.session")
 
@@ -34,6 +34,8 @@ Never claim you did something on the computer when you didn't. If you are unsure
 
 HERE = f"""Simple commands, such as opening apps, music, volume, timers and reminders, are done before they reach you. You can't do anything else on this Mac, or browse the web. If asked, say briefly that Claude handles that when it's available, or that it can't be done yet. You can't read email either."""
 CLOUD = f"""You can look things up on the web. Do that whenever something may have changed or you aren't sure, and say a few words first, such as "Let me check."
+
+When something would take more than about half a minute, such as research or a long document, start it as a background job so they can carry on, and say so in a few words.
 
 You have your own browser for pages that need pressing or typing, out of the user's sight. To show them a page, open it on their screen instead.
 
@@ -76,6 +78,7 @@ class Turn:
 
 class Session:
     approvals = None  # yes-or-no questions waiting for you (see hands/approvals.py)
+    rules = ()             # what each of Vector's parts adds to Claude's instructions
     about_to_speak = None  # called once before each answer is said out loud, to check that you'll hear it
     learned_from = None  # told what was said and answered, so the second brain can learn from it
     notebook = None   # what it remembers about you (see core/notebook.py)
@@ -502,7 +505,7 @@ class Session:
                 cut_off = turn.cancel.is_set()
                 if self.learned_from and whole and not turn.private and not at_once:
                     self.learned_from(text, strip_working("".join(whole)))
-                self._remember(asked, " ".join(said) if cut_off else "".join(whole).strip(), cut_off, turn.private)
+                self._remember(asked, " ".join(said) if cut_off else without_cards("".join(whole)), cut_off, turn.private)
                 if elsewhere:
                     self.reread()  # in the background, so the next easy question is answered straight away
             self._finish(turn)
@@ -554,7 +557,7 @@ class Session:
         today = datetime.now().strftime("%A, %B %-d, %Y")
         name = (f"Now and then, call the user {self.call_you}." if self.call_you else
                 "Never call the user sir, madam or any other title.")
-        parts = [PERSONA, CLOUD if brain.cloud else HERE, WORK_IT_OUT if brain.shows_working else "", name,
+        parts = [PERSONA, CLOUD if brain.cloud else HERE, *(self.rules if brain.cloud else ()), WORK_IT_OUT if brain.shows_working else "", name,
                  self.notebook.for_brain() if self.notebook else "",
                  f"Today is {today}. Each message starts with the time it was said; use it only if asked about the time."]
         return {"role": "system", "content": "\n\n".join(filter(None, parts))}

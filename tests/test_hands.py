@@ -135,7 +135,7 @@ def test_stop_ends_the_coding_helper(monkeypatch):
     from threading import Event, Thread
     from vector.brain.claude import ClaudeBrain, _Gate
     c = ClaudeBrain({"label": "Claude"}); started, ended, got = Event(), Event(), []
-    async def code(folder, task):
+    async def code(folder, task, report):
         started.set()
         try: await asyncio.sleep(30)
         except asyncio.CancelledError: ended.set(); raise

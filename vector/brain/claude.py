@@ -15,7 +15,7 @@ import socket
 import subprocess
 import time
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import CancelledError
 from datetime import datetime
 from functools import partial
@@ -29,6 +29,8 @@ from ..core.config import DATA
 from ..hands import connections
 from ..hands import safety
 from ..hands.safety import ASK, GO, NEVER
+from ..core.text import without_cards
+from . import errand
 from .base import Brain, BrainError
 
 log = logging.getLogger("vector.claude")
@@ -78,7 +80,8 @@ class ClaudeBrain(Brain):
         self.hands = None                  # what it can do on this Mac (see vector/hands)
         self.servers: dict = {}            # plug-ins that are servers of their own (see vector/plugins.py)
         self.tools_changed = 0             # goes up when plug-ins are loaded again, so conversations pick them up
-        self._building: asyncio.Task | None = None
+        self._building = None             # coding that's part of the conversation
+        self.errands = asyncio.Semaphore(errand.AT_ONCE)
         self.connections = connections.Connections()
         self._connected_at = -1e9
         self._offline_at = -1e9
@@ -283,23 +286,31 @@ class ClaudeBrain(Brain):
                     found = m.structured_output.get("mail")
         return found
 
+    def job(self, task: str, **more) -> str | dict | None:
+        """One job on its own, apart from the conversation. See errand.py for what it takes."""
+        return errand.run(self, task, **more)
+
     # Coding, inside one folder you've named.
-    def workshop(self, folder: Path, task: str) -> str:
+    def workshop(self, folder: Path, task: str, report: Callable[[str], None] | None = None, cancel: Event | None = None) -> str:
         """Works on a project and returns a short summary. It asks before the first change and before running anything that isn't just looking."""
         self.start()
+        work = self._run(self._code(folder, task, report or self.report))
+        if cancel is None:
+            self._building = work  # it's part of the conversation, so Stop ends it
         try:
-            return self._run(self._build(folder, task)).result(3600)
+            while not work.done():
+                if cancel and cancel.is_set():
+                    work.cancel()
+                    return STOPPED
+                time.sleep(.1)
+            return work.result()
         except CancelledError:
             return STOPPED
-
-    async def _build(self, folder: Path, task: str) -> str:
-        self._building = asyncio.current_task()  # so Stop can end it
-        try:
-            return await self._code(folder, task)
         finally:
-            self._building = None
+            if self._building is work:
+                self._building = None
 
-    async def _code(self, folder: Path, task: str) -> str:
+    async def _code(self, folder: Path, task: str, report: Callable[[str], None]) -> str:
         from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, PermissionResultAllow, PermissionResultDeny, RateLimitEvent, ResultMessage, TextBlock, ToolUseBlock
         may_change = False
 
@@ -310,7 +321,7 @@ class ClaudeBrain(Brain):
             if verdict.what == ASK and name in CHANGES and may_change:
                 verdict = safety.OK
             if verdict.what == ASK:
-                self.report("Asking you first")
+                report("Asking you first")
                 question = f"Shall I change files in {folder.name}?" if name in CHANGES else "Shall I run this command?"
                 yes = await asyncio.to_thread(self.hands.approvals.ask, question, f"{Path(path).name}: {task}" if name in CHANGES else str(given.get("command", "")))
                 may_change = may_change or (yes and name in CHANGES)
@@ -329,7 +340,7 @@ class ClaudeBrain(Brain):
                 if isinstance(m, AssistantMessage):
                     for block in m.content:
                         if isinstance(block, ToolUseBlock):
-                            self.report(coding_step(block.name, block.input))
+                            report(coding_step(block.name, block.input))
                         elif isinstance(block, TextBlock) and block.text.strip():
                             ending = block.text.strip()
                 elif isinstance(m, RateLimitEvent):
@@ -419,7 +430,7 @@ class ClaudeBrain(Brain):
                 log.warning("Claude couldn't answer: %s", (m.result or m.subtype)[:300])
                 await self._close(effort)  # after some errors, the rest of that conversation would fail too
                 raise BrainError(friendly(m.result or ""))
-        line.known.update((messages[-1]["content"].partition("\n\n(Notes from this Mac")[0], "".join(said).strip()))
+        line.known.update((messages[-1]["content"].partition("\n\n(Notes from this Mac")[0], without_cards("".join(said))))
         line.known.update(x["content"] for x in messages[1:])
 
     def _note_limits(self, raw: dict) -> None:

@@ -44,6 +44,9 @@ class Hands:
     coder: Callable[[Path, str], str] | None = None
     browser: object = None
     courses: Callable[[], list] | None = None    # your classes, for what-if grades
+    jobs: object = None                          # work that carries on in the background (see core/jobs.py)
+    errand: Callable | None = None               # one job for Claude on its own (see brain/errand.py)
+    extra: list = field(default_factory=list)    # tools from Vector's parts (see vector/parts)
     plugins: list = field(default_factory=list)  # tools from the plugins folder (see vector/plugins.py)
     blocked: Callable[[], tuple[str, ...]] = lambda: safety.BLOCKED_APPS
     report: Callable[[str], None] = lambda step: None
@@ -224,7 +227,22 @@ class Hands:
         place = files.full(folder)
         if not place.is_dir() or place.resolve() == files.HOME.resolve():
             raise Trouble(f"There's no project folder at {files.short(place)}.")
-        return self.coder(place, task)
+        if not self.jobs:
+            return self.coder(place, task)
+        self.jobs.start(f"Working on {place.name}", lambda report, cancel: self.coder(place, task, report, cancel))
+        return "Started, in the background. Tell the user you're on it in a few words. They'll be told when it's done."
+
+    def _errand(self, title: str, task: str) -> str:
+        def work(report, cancel) -> str:
+            found = self.errand(f"{task}\n\nFinish with one or two plain spoken sentences saying what you found or made, and nothing after them.", web=True, google=("docs", "drive", "slides", "sheets", "gmail_read"), effort="high", report=report, cancel=cancel, limit=2400)
+            if not found:
+                raise Trouble("Claude couldn't finish it")
+            return str(found).strip().split("\n\n")[-1][:600]
+        self.jobs.start(title, work)
+        return "Started, in the background. Tell the user in a few words. They can carry on, and they'll be told when it's done."
+
+    def _stop_job(self, which: str = "") -> str:
+        return f"Stopped: {', '.join(gone)}." if (gone := self.jobs.stop(which)) else "Nothing like that is running."
 
     # Your day
     def _remind(self, what: str, when: str = "") -> str:
@@ -307,4 +325,9 @@ class Hands:
                            {"folder": text("The project's folder, such as ~/Documents/GitHub/robot"), "task": text("Everything it should do, in full sentences")}, self._code, lambda folder, task, cloud=True: f("read", files.full(folder)), steps=lambda folder, task: f"Opening {Path(folder).name}")]
         if self.memory:
             tools += [Tool("remember", "Remember a lasting fact or preference about the user, when they ask or when it will clearly help later. Never anything secret.", {"fact": text("One short sentence, such as: Plays trumpet in the school band")}, lambda fact: self.memory.add(fact), lambda fact, cloud=True: safety.remember(fact), steps=lambda fact: "Remembering that")]
+        if self.jobs and self.errand:
+            tools += [Tool("start_background_job", "Hand a long job to another Claude that works by itself while the user carries on, such as research, comparing options or writing a document. Use it for anything that would take more than about half a minute. It can search the web and use the user's Google Docs, Drive, Slides and Sheets, and read Gmail, but it can't hear this conversation, so put everything it needs in the task.",
+                           {"title": text("A few words for the screen, such as Researching summer programs"), "task": text("The whole job, with every detail it needs and what the result should be")}, self._errand),
+                      Tool("stop_background_job", "Stop work that's running in the background.", {"which": text("Words from its title. Leave out to stop all of them")}, self._stop_job, optional=("which",))]
+        tools += self.extra
         return tools + [t for t in self.plugins if t.name not in {x.name for x in tools}]

@@ -91,6 +91,11 @@ def strip_working(text: str) -> str:
     return re.sub(r"<(work|card)>.*?(</\1>|$)", "", text, flags=re.S).strip()
 
 
+def without_cards(text: str) -> str:
+    """What was said, without the cards Claude put on screen."""
+    return re.sub(r"<card>.*?(</card>|$)", "", text, flags=re.S).strip()
+
+
 def speakable(text: str) -> str:
     """Removes formatting that would sound odd out loud."""
     text = re.sub(r"```.*?(```|$)", " ", text, flags=re.S)
