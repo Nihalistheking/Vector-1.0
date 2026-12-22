@@ -118,7 +118,7 @@ class Session:
     def woke(self) -> None: self._jobs.put(self._woke)
     def heard_request(self, audio) -> None: self._jobs.put(lambda: self._take(audio))
     def gave_up(self) -> None: self._jobs.put(self._abort)
-    def announce(self, line: str) -> None: self._jobs.put(lambda: self._announce(line))
+    def announce(self, line: str, later: bool = True) -> None: self._jobs.put(lambda: self._announce(line, 30 if later else 0))  # if you're talking, it waits for a gap, or skips it
     def call(self, name: str) -> None: self._jobs.put(lambda: self._call(name))
     def use_brain(self, name: str) -> None: self._jobs.put(lambda: self._switch(name))
     def load(self) -> None: self._jobs.put(self._load)

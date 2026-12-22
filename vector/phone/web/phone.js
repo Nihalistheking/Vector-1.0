@@ -5,6 +5,7 @@ const $ = q => document.querySelector(q), root = document.documentElement, body 
 const app = $('#app'), door = $('#door'), chat = $('#chat'), thread = $('#thread'), box = $('#text'), callPage = $('#calling');
 const holo = Hologram($('#holo'), {points: 5200, traces: 220, dust: 90, dpr: 2, solid: .6, rest: 24}) || {at() {}, start() {}, stop() {}, once() {}, pulse() {}, goal: {}};
 const saved = {get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} }};
+const own = navigator.standalone || matchMedia('(display-mode: standalone)').matches, apple = /iPhone|iPad/.test(navigator.userAgent);
 let key = saved.get('vector.key'), state = 'idle', on = false, heardAt = 0, tries = 0, live = null;
 
 // ---- reaching the Mac
@@ -27,7 +28,7 @@ async function connect() {
 }
 const reached = yes => { on = yes; if (yes) tries = 0; how(); };
 setInterval(() => { if (key && !document.hidden && Date.now() - heardAt > 38000) connect(); }, 4000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && key && (!on || Date.now() - heardAt > 16000)) connect(); if (!document.hidden && call) awake(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && key && (!on || Date.now() - heardAt > 16000)) connect(); if (!document.hidden && call) awake(); if (!document.hidden && on) looked(); });
 addEventListener('online', () => key && connect());
 
 const HOW = {idle: 'Connected to your Mac', listening: 'Listening', thinking: 'Thinking', loading: 'Waking up'};
@@ -70,7 +71,7 @@ const HEAR = {
   before(all) {
     thread.replaceChildren(); answer = null; lastAt = 0; state = all.state;
     for (const [what, v, at] of all.chat) what === 'card' ? card(v) : say(what, v, at); if (all.saying) answer = say('vector', all.saying); if (!all.chat.length && !all.saying) hello();
-    question(all.asking); reached(true); down(); if (call && !all.call && call.began) over('The call dropped.');
+    question(all.asking); reached(true); pushKey = all.push || ''; if (!document.hidden) looked(); offer(); buzz().catch(() => {}); down(); if (call && !all.call && call.began) over('The call dropped.');
   },
   you(t) { change(() => say('you', t), true); if (call) { $('#heard').textContent = t; $('#says').textContent = ''; $('#shown').replaceChildren(); } },
   you_again(t) { const e = [...thread.querySelectorAll('.you')].at(-1); if (e) words(e, t); $('#heard').textContent = t; },
@@ -80,9 +81,12 @@ const HEAR = {
   step(t) { change(() => doing(t)); if (call && !playing.size) $('#says').textContent = t; },
   state(s) { state = s; if (s !== 'thinking') doing(); how(); },
   done() { answer = null; doing(); },
+  seen(n) { if (!document.hidden) act('got', {n}).catch(() => {}); },
   audio(b) { if (call) play(b); }, hush() { quiet(); }, ended() { if (call) setTimeout(() => over(), Math.max(0, (until - (sound?.currentTime ?? 0)) * 1000) + 350); },
 };
-async function send(text) { text = text.trim(); if (!text) return; box.value = ''; grow(); try { await act('say', {text}); } catch { box.value = text; grow(); lost(); } }
+async function send(text) {
+  text = text.trim(); if (!text) return; box.value = ''; grow(); const about = /^\W*(?:please )?(?:(?:turn|switch) )?(?:(on|off) (?:the |my )?notifications?|(?:the |my )?notifications? (on|off))\W*$/i.exec(text); if (about) return change(() => { say('you', text); aboutBuzz((about[1] || about[2]).toLowerCase() === 'on'); }, true);
+  try { await act('say', {text}); } catch { box.value = text; grow(); lost(); } }
 const grow = () => { box.style.height = 'auto'; box.style.height = `${Math.min(138, box.scrollHeight + 2)}px`; $('#send').disabled = !box.value.trim(); saved.set('vector.draft', box.value); };
 box.addEventListener('input', grow); box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(box.value); } });
 $('#compose').addEventListener('submit', e => { e.preventDefault(); send(box.value); });
@@ -91,6 +95,26 @@ document.addEventListener('click', e => {
   const b = e.target.closest('.card button,.card .row.go'); if (!b) return; const c = b.closest('.card').data;
   if (b.dataset.open) { if (b.dataset.open.startsWith('https://')) open(b.dataset.open, '_blank', 'noopener'); } else if (b.dataset.act && c) { const [what, value] = JSON.parse(b.dataset.act); act('press', {id: c.id, what, value}).catch(lost); }
 });
+
+// ---- notifications. iPhones only allow them once Vector is on your home screen, and only ask after a tap
+let pushKey = ''; const canBuzz = () => 'PushManager' in window && 'Notification' in window && navigator.serviceWorker && (own || !apple);
+const raw64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), alike = (a, b) => { a = new Uint8Array(a || []); return a.length === b.length && a.every((x, i) => x === b[i]); };
+function looked() { act('got', {n: 0}).catch(() => {}); navigator.serviceWorker?.ready.then(r => r.getNotifications?.()).then(list => list?.forEach(n => n.close())).catch(() => {}); }
+const offer = () => { $('#offer').hidden = !(pushKey && canBuzz() && Notification.permission === 'default' && saved.get('vector.buzz') !== 'no'); };
+async function buzz(first) {
+  if (!pushKey || !canBuzz() || Notification.permission !== 'granted' || saved.get('vector.buzz') === 'no') return; const mine = raw64(pushKey), reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+  if (sub && !alike(sub.options.applicationServerKey, mine)) { await sub.unsubscribe(); sub = null; } sub ??= await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: mine});
+  const now = `${key.slice(0, 8)} ${sub.endpoint}`; if (first || saved.get('vector.sub') !== now) { await act('push', {sub: sub.toJSON(), first: !!first}); saved.set('vector.sub', now); }
+}
+function turnOn() {  // the question to your phone has to come straight from the tap
+  saved.set('vector.buzz', ''); Notification.requestPermission().then(yes => { offer(); if (yes === 'granted') return buzz(true).then(() => how('Notifications are on.')); how(yes === 'denied' ? 'They’re blocked. Look in Settings, Notifications, Vector.' : ''); }).catch(() => how('Your phone wouldn’t turn them on. Try again in a moment.')); setTimeout(() => how(), 7000);
+}
+async function turnOff() { saved.set('vector.buzz', 'no'); saved.set('vector.sub', ''); offer(); await act('push', {sub: null}); const reg = await navigator.serviceWorker?.ready; await (await reg?.pushManager?.getSubscription())?.unsubscribe(); }
+function aboutBuzz(yes) {
+  if (!yes) { turnOff().catch(lost); return say('vector', 'Notifications are off.'); } if (!canBuzz()) return say('vector', apple && !own ? 'Add me to your home screen first. iPhones only allow it from there.' : 'This browser can’t do notifications.');
+  saved.set('vector.buzz', ''); if (Notification.permission === 'granted') { buzz(true).catch(lost); return say('vector', 'Notifications are on.'); } if (Notification.permission === 'denied') return say('vector', 'They’re blocked on your phone. In Settings, open Notifications, then Vector, and allow them.'); offer(); say('vector', 'Tap Turn on below, and say yes when your phone asks.');
+}
+$('#buzzyes').onclick = turnOn; $('#buzzno').onclick = () => { saved.set('vector.buzz', 'no'); offer(); how('Okay. Text me “notifications on” any time.'); setTimeout(() => how(), 7000); };
 
 // ---- calls
 let call = null, sound = null, out = null, meter = null, until = 0, lit = null, muted = false; const playing = new Set(), going = [];
@@ -136,7 +160,6 @@ $('#ring').onclick = ring; $('#end').onclick = () => hang(); $('#mute').onclick 
 addEventListener('pagehide', () => { if (call) fetch('do', {method: 'POST', keepalive: true, headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body: '{"do":"end_call"}'}).catch(() => {}); });
 
 // ---- pairing
-const own = navigator.standalone || matchMedia('(display-mode: standalone)').matches, apple = /iPhone|iPad/.test(navigator.userAgent);
 function knock(code) { app.hidden = true; door.hidden = false; $('#home').hidden = code; $('#pair').hidden = !code; if (code) $('#code').focus(); holo.state = 'idle'; fit(); }
 function letGo() { key = ''; saved.set('vector.key', ''); live?.abort(); live = null; if (call) over(); knock(own || !apple); }
 function enter() { door.hidden = true; app.hidden = false; fit(); how(); connect(); }

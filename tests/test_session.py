@@ -230,3 +230,7 @@ def test_a_timer_waits_for_a_gap_instead_of_being_lost(v):
     v.s.gap = .05; v.s.ask("long story"); until(lambda: v.s.state == "speaking"); v.s.announce("Your timer is done."); time.sleep(.2)
     assert "Your timer is done." not in v.voice.lines, "it never talks over a conversation"
     v.player.auto = True; v.player.free.set(); until(lambda: "Your timer is done." in v.voice.lines, 3)
+
+
+def test_a_greeting_is_skipped_if_youre_already_talking(v):
+    s = v.s; s.gap = .01; s._ready = True; s.state = "listening"; s._announce("I'm listening.", 0); s.state = "idle"; time.sleep(.06); assert "I'm listening." not in s.voice.lines

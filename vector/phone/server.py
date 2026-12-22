@@ -17,6 +17,7 @@ from pathlib import Path
 from threading import Lock, Thread
 
 from ..core.choices import read_file, save_file
+from .push import clean
 from .talk import Chat, event
 
 log = logging.getLogger("vector.phone")
@@ -37,10 +38,10 @@ class Doorkeeper:
         self._file, self._now, self._lock = file, now, Lock()
         self._code, self._good_until, self._tries = "", 0.0, 0
         self.phones: list[dict] = read_file(file, [])
-        self.paired = lambda name: None
+        self.paired, self.changed = lambda name: None, lambda: None
 
     @staticmethod
-    def _mark(key: str) -> str:
+    def mark(key: str) -> str:
         return hashlib.sha256(key.encode()).hexdigest()
 
     @property
@@ -60,15 +61,25 @@ class Doorkeeper:
             if not good or not hmac.compare_digest(str(code).encode(), good.encode()):
                 return None
             self._code, key = "", secrets.token_urlsafe(32)
-            self.phones = [*self.phones, {"key": self._mark(key), "name": re.sub(r"[^\w .'’-]", "", str(name))[:40] or "Phone", "since": time.strftime("%Y-%m-%d")}][-6:]
+            self.phones = [*self.phones, {"key": self.mark(key), "name": re.sub(r"[^\w .'’-]", "", str(name))[:40] or "Phone", "since": time.strftime("%Y-%m-%d")}][-6:]
             save_file(self._file, self.phones)
         log.info("Paired a phone")
         self.paired(self.phones[-1]["name"])
         return key
 
     def knows(self, key: str) -> bool:
-        mark = self._mark(key)
+        mark = self.mark(key)
         return bool(key) and any(hmac.compare_digest(mark, p["key"]) for p in self.phones)
+
+    def set_push(self, who: str, sub: dict | None) -> bool:
+        """Where one phone's notifications go, or None to stop them. `who` is its key's mark, as kept in the file."""
+        with self._lock:
+            if not any(p["key"] == who for p in self.phones):
+                return False
+            self.phones = [{**{k: v for k, v in p.items() if k != "push"}, **({"push": sub} if sub else {})} if p["key"] == who else p for p in self.phones]
+            save_file(self._file, self.phones)
+        self.changed()
+        return True
 
     def forget(self) -> None:
         with self._lock:
@@ -169,6 +180,15 @@ def build(chat: Chat, door: Doorkeeper, still_here: float = 15):
             chat.answer(given.get("yes") is True)
         elif what == "press":
             chat.press(str(given.get("id")), str(given.get("what")), given.get("value"))
+        elif what == "got":
+            chat.seen(int(given.get("n") or 0))
+        elif what == "push":
+            sub = clean(given.get("sub"))
+            if given.get("sub") and not sub:
+                return Response("That isn't somewhere I can send to", 400)
+            door.set_push(door.mark(request.headers["authorization"].removeprefix("Bearer ")), sub)
+            if sub and given.get("first"):
+                chat.buzz("Notifications are on. I'll let you know here when something's ready.")
         elif what in ("stop", "start_call", "end_call"):
             await asyncio.to_thread(getattr(chat, what))
         return JSONResponse({})

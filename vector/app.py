@@ -393,11 +393,9 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def speak(self, line: str, must: bool = False) -> None:
         """In the next gap, or in the morning if you're asleep. `must` is for what you set yourself, such as timers. If you're on your phone, it goes there."""
-        if self.chat.tell(line) and not must:
-            return
         if self.night.quiet and not must:
             self.night.hold(line)
-        else:
+        elif not self.chat.tell(line) or must:
             self.session.announce(line)
 
     # Your other Google accounts
@@ -468,7 +466,7 @@ class VectorApp(F.NSObject):
         self.hud.hear("call", on)
         self.callItem.setTitle_("End the call" if on else "Call Vector")
         if on:
-            self.session.announce("I'm listening. Just say goodbye when you're done.")
+            self.session.announce("I'm listening. Just say goodbye when you're done.", later=False)
         elif why:
             self.chime("stop")
             self.hud.hear("caption", why)
@@ -704,7 +702,7 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def timerRang(self, name: str) -> None:
-        self.chat.tell(f"Your {name} is done." if "timer" in name else f"Time for {name}.")
+        self.chat.tell(f"Your {name} is done." if "timer" in name else f"Time for {name}.", keep=600)
         AppHelper.callAfter(self.notify, "Timer", "Reminders", f"Your {name} is done." if "timer" in name else f"Time for {name}.")
 
     @objc.python_method
@@ -713,7 +711,7 @@ class VectorApp(F.NSObject):
         how = self.alerts.decide(who, app)
         if how == "ignore":
             return
-        if self.night.quiet:
+        if self.night.quiet and app != "Reminders":  # the timers and reminders you set yourself still ring
             self.night.someone(who, app)
             return
         self.hud.hear("alert", {"who": who, "app": app, "text": text, "how": how})

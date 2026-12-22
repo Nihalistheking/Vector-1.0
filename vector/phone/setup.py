@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Thread
 
 from . import link, server
+from .push import Push
 from .server import Doorkeeper
 from .talk import Chat
 
@@ -35,7 +36,9 @@ class Phone:
         self.link: dict = {"step": "install", "url": ""}
         self.help, self.busy, self._qr = "", False, ("", "")
         self._server = self._awake = self._watching = None
-        self.door.paired = self._paired
+        self.door.paired, self.door.changed = self._paired, self.tell
+        self.push = Push(folder / "push.pem", self.door, lambda: self.link["url"])
+        chat.buzz, chat.can_buzz, chat.push_key = self.push.send, lambda: self.on and self.push.on, lambda: self.push.public
 
     # What Controls shows
     def state(self) -> dict:
@@ -46,7 +49,7 @@ class Phone:
             except Exception:
                 log.exception("Couldn't draw the code for the camera")
         return {"on": self.on, **self.link, "qr": self._qr[1] if url and self.link["step"] == "ready" else "", "help": self.help, "busy": self.busy, "code": self.door.code,
-                "phones": [{"name": p["name"], "since": p["since"]} for p in self.door.phones], "here": len(self.chat.lines), "call": bool(self.chat.call)}
+                "phones": [{"name": p["name"], "since": p["since"], "buzz": bool(p.get("push"))} for p in self.door.phones], "here": len(self.chat.lines), "call": bool(self.chat.call)}
 
     def tell(self) -> None:
         self._show(self.state())

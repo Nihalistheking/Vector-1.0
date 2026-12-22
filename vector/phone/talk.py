@@ -27,6 +27,7 @@ from ..hud import cards
 log = logging.getLogger("vector.phone")
 BYE = re.compile(r"^\W*(?:ok(?:ay)?\W+|all right\W+|thanks?(?: you)?\W+)*(?:good ?bye|bye(?:[\s-]?bye)?|hang up|end (?:the |this )?call|talk (?:to you )?(?:later|soon)|that(?:'s| is|’s) (?:all|it)(?: for now)?)\b[\w\s,.!'’]{0,24}$", re.I)
 HOUR = 3600
+SEEN_WITHIN = 4  # how many seconds your phone gets to put something on its screen before it buzzes instead
 SAID = {("mac", False): ", by text", ("phone", False): ", by text from their phone", ("phone", True): ", on a call from their phone"}
 RULE = ("A message marked \"by text\" is one the user typed in a chat, and your answer is read there, not heard: links and short plain lists are fine. If it's from their phone, they're probably away from this Mac, "
         "so don't put things on its screen unless they ask. Cards show up in the chat instead.")
@@ -68,6 +69,9 @@ class Chat:
         self.turn: Turn | None = None
         self._turns: list[Turn] = []
         self._unanswered = ""                       # what you've said on a call, until Vector starts to answer
+        self.buzz = lambda text, title="Vector", keep=0, topic="": None  # sends a notification to your phone (see push.py)
+        self.can_buzz, self.push_key = lambda: False, lambda: ""
+        self._nudges, self._unseen = 0, {}          # what your phone hasn't shown yet
         self._lock, self._todo = RLock(), Queue()
         self._worker = Thread(target=self._work, name="chat", daemon=True)
         self._worker.start()
@@ -90,16 +94,16 @@ class Chat:
                 self.recent.append([what, value, time.time()])
             for line in list(self.lines):
                 line.put((what, value))
-        if what not in ("audio", "hush", "ended"):
+        if what not in ("audio", "hush", "ended", "seen"):
             self.on_mac(what, value)
 
     def everything(self) -> dict:
-        return {"chat": list(self.recent), "saying": self.saying, "state": self.state, "asking": self.asking, "call": bool(self.call)}
+        return {"chat": list(self.recent), "saying": self.saying, "state": self.state, "asking": self.asking, "call": bool(self.call), "push": self.push_key() if self.lines else ""}
 
     def connect(self, line) -> None:
         with self._lock:
-            line.put(("before", self.everything()))
             self.lines.append(line)
+            line.put(("before", self.everything()))
         self.app.phoneChanged()
 
     def leave(self, line) -> None:
@@ -143,11 +147,36 @@ class Chat:
         self.send("ask", question)
         if question and self.call:
             self._aloud(question["text"])
+        elif question and self.last == "phone":
+            self.nudge(question["text"], "I need a yes or no", 300, "ask", lambda: self.asking is question)
+
+    # Notifications
+    def nudge(self, text: str, title: str = "Vector", keep: int = 12 * HOUR, topic: str = "", still=lambda: True) -> bool:
+        """Buzzes your phone, unless it's open and shows this within a few seconds. True if it reaches you either way."""
+        if self.call or not self.can_buzz():
+            return bool(self.lines)
+        if not self.lines:
+            self.buzz(text, title, keep, topic)
+            return True
+        with self._lock:
+            self._nudges += 1
+            n = self._nudges
+            later = self._unseen[n] = Timer(SEEN_WITHIN, lambda: self._unseen.pop(n, None) and still() and self.buzz(text, title, keep, topic))
+            later.daemon = True
+            later.start()
+        self.send("seen", n)
+        return True
+
+    def seen(self, n: int = 0) -> None:
+        """Your phone says that one is on its screen. With no number, everything so far is."""
+        for k in [n] if n else list(self._unseen):
+            if later := self._unseen.pop(k, None):
+                later.cancel()
 
     def show(self, card: dict) -> None:
         self.send("card", for_phone(card))
 
-    def tell(self, line: str, card: dict | None = None) -> bool:
+    def tell(self, line: str, card: dict | None = None, keep: int = 12 * HOUR) -> bool:
         """News you didn't just ask for, such as a finished job. True if it reached your phone, so the Mac needn't say it."""
         if self.last != "phone" or time.monotonic() - self.at > 12 * HOUR:
             return False
@@ -157,6 +186,7 @@ class Chat:
             self.send("vector", line)
             if self.call:
                 self._aloud(line)
+            return self.nudge(speakable(line), keep=keep)
         return bool(self.lines)
 
     # From you
@@ -165,6 +195,8 @@ class Chat:
         if not text:
             return
         self.spoke(where)
+        if where == "phone":
+            self.seen()
         if self.asking:
             if self.app.approvals.hear(text) is not None:
                 self.send("you", text)
@@ -276,6 +308,8 @@ class Chat:
                     self.recent.append(["vector", shown, time.time()])
                 self.send("done")
                 self.send("state", "listening" if self.call else "idle")
+            if turn.where == "phone" and shown and not turn.aloud and not cut_off:
+                self.nudge("Your answer is ready." if private else speakable(shown))
             if said and not (cut_off and turn.aloud and not shown):
                 session._remember(asked, shown if cut_off else said, cut_off, private)
                 if session.learned_from and not private and not at_once:

@@ -68,7 +68,9 @@ Each of these is a folder in `vector/parts`. `vector/parts/README.md` says how t
   if you ever lose one.
 - **Questions follow you.** If you last spoke to Vector from your phone, that's where it asks before sending or deleting. No answer means no.
 - **On a call,** only "stop" or its name cuts it off, and it hangs up after two silent minutes.
-- **Not yet:** it can't make your phone buzz, so open the page to see an answer that took a while.
+- **Notifications.** Tap Turn on when the page offers, or text it "notifications on" or "notifications off". Your phone buzzes for finished answers,
+  timers and jobs, and when Vector needs a yes, but only if the page isn't already showing it. iPhones allow this once Vector is on your home screen.
+  Apple passes them on without being able to read them, and answers about your texts just say one is ready. After "good night" only timers buzz.
 
 ## Other Google accounts
 
@@ -138,7 +140,7 @@ the keys. Restart Vector after changing it.
 | Brain | `vector/brain` | Qwen4 35B, Claude, and `picker.py`, which chooses between them |
 | Hands | `vector/hands` | Everything it can do, behind the safety check |
 | Mind | `vector/mind` | Your second brain: notes, search, reading, pruning and the map |
-| Phone | `vector/phone` | The chat, calls, the page your phone opens (`web`), pairing, and the private link |
+| Phone | `vector/phone` | The chat, calls, notifications (`push.py`), the page your phone opens (`web`), pairing, and the private link |
 | Keys | `vector/keys` | Talk and stop keys |
 | Screen | `vector/hud` | The orb, the pop-ups over your screen (`cards.py` picks them) and the app window |
 | Core | `vector/core` | The conversation, commands, alerts, routines and memory |

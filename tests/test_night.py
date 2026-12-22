@@ -38,3 +38,10 @@ def test_macos_may_answer_in_two_ways(tmp_path, monkeypatch):
     monkeypatch.setattr(startup, "DATA", tmp_path)
     for answer in (True, (True, None), (False, Bag(localizedDescription=lambda: "no"))):
         monkeypatch.setattr(startup, "_service", lambda: Bag(registerAndReturnError_=lambda _: answer)); assert startup.set_open_at_login(True) is (answer if answer is True else answer[0]) and (tmp_path / "startup.json").exists()
+
+
+def test_the_timers_you_set_still_ring_at_night():
+    from types import SimpleNamespace as Bag
+    from vector.app import VectorApp
+    said, night = [], Night(); app = Bag(night=night, alerts=Bag(decide=lambda who, app: "read"), hud=Bag(hear=lambda *a: None), chime=lambda name: None, session=Bag(announce=said.append)); night.sleep()
+    VectorApp.notify(app, "Mia", "Messages", "hey"); assert not said and night.people == [("Mia", "Messages")]; VectorApp.notify(app, "Timer", "Reminders", "Your nap timer is done."); assert len(said) == 1 and "nap timer" in said[0]

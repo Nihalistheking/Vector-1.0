@@ -19,8 +19,8 @@ class Question:
 
 
 class Approvals:
-    def __init__(self, show: Callable[[dict | None], None] = lambda q: None, say: Callable[[str], None] = lambda line: None, patience: float = 90) -> None:
-        self._show, self._say, self._patience = show, say, patience
+    def __init__(self, show: Callable[[dict | None], None] = lambda q: None, say: Callable[[str], None] = lambda line: None, patience: float = 90, away: float = 300) -> None:
+        self._show, self._say, self._patience, self._away = show, say, patience, away  # you get longer when it has to reach you somewhere else
         self._lock = Lock()
         self.waiting: Question | None = None
         self.elsewhere: Callable[[], Callable[[dict | None], None] | None] = lambda: None  # where else to ask, such as your phone, if that's where you are
@@ -32,7 +32,7 @@ class Approvals:
             question, elsewhere = {"text": text, "detail": detail[:600]}, self.elsewhere()
             self._show(question)
             elsewhere(question) if elsewhere else self._say(text)  # asked in writing, so the Mac stays quiet
-            q.answered.wait(self._patience)
+            q.answered.wait(self._away if elsewhere else self._patience)
             self.waiting = None
             self._show(None)
             if elsewhere:

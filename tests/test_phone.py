@@ -1,5 +1,6 @@
 """Texting and calling Vector from your phone. Nothing real is sent, heard or opened."""
 import json
+import re
 import time
 from threading import Event
 from types import SimpleNamespace as Bag
@@ -11,6 +12,7 @@ from starlette.testclient import TestClient
 from vector.brain.base import BrainError
 from vector.hands.approvals import Approvals
 from vector.phone import link, talk
+from vector.phone.push import Push, b64, clean, lock, raw
 from vector.phone.server import Doorkeeper, allowed_host, build
 from vector.phone.talk import BYE, Call, Chat, for_phone, packed
 
@@ -41,7 +43,7 @@ class App:
     def __init__(self, *pieces, **more):
         self.brain, self.session, self.popped, self.pressed, self.jobs = Brain(*pieces, **more), Session(), [], [], Bag(stop=lambda: None)
         self.brains = Bag(auto=True, pick=lambda text: Bag(brain=self.brain, effort="medium", notice=""), instead=lambda why: Bag(brain=self.spare, effort=None, notice="Offline."))
-        self.spare = Brain("From the Mac."); self.spare.cloud = False; self.chat = Chat(self); self.approvals = Approvals(patience=2); self.approvals.elsewhere = self.chat.where_to_ask
+        self.spare = Brain("From the Mac."); self.spare.cloud = False; self.chat = Chat(self); self.approvals = Approvals(patience=2, away=2); self.approvals.elsewhere = self.chat.where_to_ask
     def cardsFor(self, text): return [{"id": "day", "kind": "day", "next": "Bio", "when": "3 PM", "minutes": 9, "buttons": [{"text": "Open", "do": "look"}]}] if "next" in text else []
     def popSoon(self, card): self.popped.append(card)
     def phoneChanged(self): pass
@@ -192,7 +194,7 @@ def test_goodbye_ends_the_call(on_call, text, ends): assert bool(BYE.match(text)
 def test_a_forgotten_call_hangs_up(on_call): app, chat, line = on_call("x"); chat.call.feed(sound((QUIET, int(121 * talk.PER_SECOND))), False); assert chat.call is None and line.of("ended")
 
 
-def test_a_question_on_a_call_is_said_out_loud(on_call): app, chat, line = on_call("x"); app.approvals._patience = .05; app.approvals.ask("Shall I send it?"); assert app.session.said == ["Shall I send it?"] and line.of("audio")
+def test_a_question_on_a_call_is_said_out_loud(on_call): app, chat, line = on_call("x"); app.approvals._away = .05; app.approvals.ask("Shall I send it?"); assert app.session.said == ["Shall I send it?"] and line.of("audio")
 
 
 def test_the_voice_survives_the_trip():
@@ -222,3 +224,72 @@ def test_you_can_start_and_end_a_call_by_asking(said, value): from vector.core.c
 
 @pytest.mark.parametrize("said", ["call mom", "call me Sam", "let's talk about bio", "can you call the dentist"])
 def test_other_calls_arent_mixed_up(said): from vector.core.commands import spot; c = spot(said); assert c is None or c.do != "call"
+
+
+# Notifications
+UA = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+def subscribed(at="https://web.push.apple.com/abc"): return {"endpoint": at, "keys": {"p256dh": UA, "auth": "BTBZMqHH6r4Tts7J_aSIgg"}}
+
+
+def test_the_lock_matches_the_standards_own_example():
+    from cryptography.hazmat.primitives.asymmetric import ec
+    once = ec.derive_private_key(int.from_bytes(raw("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw")), ec.SECP256R1())
+    assert b64(lock(b"When I grow up, I want to be a watermelon", raw(UA), raw("BTBZMqHH6r4Tts7J_aSIgg"), raw("DGv6ra1nlYgDCS1FRnbzlw"), once)) == "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+
+
+@pytest.mark.parametrize("at, ok", [("https://web.push.apple.com/x", True), ("https://fcm.googleapis.com/fcm/send/x", True), ("https://updates.push.services.mozilla.com/x", True), ("http://web.push.apple.com/x", False), ("https://evil.com/x", False), ("https://web.push.apple.com.evil.com/x", False),
+                                    ("https://web.push.apple.com@evil.com/x", False), ("https://127.0.0.1/x", False), ("https://evilpush.apple.com/x", False), ("https://web.push.apple.com:8740/x", False), (5, False)])
+def test_they_only_ever_go_to_a_real_service(at, ok): assert bool(clean(subscribed(at))) is ok and not clean({"endpoint": "https://web.push.apple.com/x", "keys": {"p256dh": "AAAA", "auth": "AAAA"}}) and not clean(None)
+
+
+@pytest.fixture
+def push(tmp_path, monkeypatch):
+    """A paired phone with notifications on, and a pretend Apple that keeps what it's sent."""
+    import httpx
+    door = Doorkeeper(tmp_path / "p.json"); key = door.pair(door.new_code(), "iPhone"); door.set_push(door.mark(key), clean(subscribed())); box = Bag(door=door, sent=[], answers=[], push=Push(tmp_path / "push.pem", door, lambda: "https://vector.tail12.ts.net/")); monkeypatch.setattr(Push, "WAIT", 0)
+    def post(url, content, headers, timeout): box.sent.append((url, content, headers)); a = box.answers.pop(0) if box.answers else 201; return httpx.Response(a) if isinstance(a, int) else (_ for _ in ()).throw(a)
+    monkeypatch.setattr(httpx, "post", post); return box
+
+
+def test_a_notification_is_signed_and_says_nothing_about_you(push, tmp_path):
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import ec
+    push.push.send("Your essay is done.", topic="ask", keep=60); push.push.send("Again."); until(lambda: len(push.sent) == 2); url, content, h = push.sent[0]; token, k = re.fullmatch(r"vapid t=(\S+), k=(\S+)", h["Authorization"]).groups(); who = jwt.decode(token, ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw(k)), algorithms=["ES256"], audience="https://web.push.apple.com")
+    assert url == "https://web.push.apple.com/abc" and who["sub"].startswith("mailto:") and "nihal" not in who["sub"] and 0 < who["exp"] - time.time() < 24 * 3600 and h["TTL"] in ("60", "43200") and b"essay" not in content and len(content) < 4096 and k == push.push.public
+    assert push.sent[0][2]["Authorization"] == push.sent[1][2]["Authorization"], "Apple wants the same pass reused"; assert Push(tmp_path / "push.pem", push.door).public == k and (tmp_path / "push.pem").stat().st_mode & 0o77 == 0
+
+
+def test_it_tries_again_but_gives_up_on_a_phone_that_turned_them_off(push):
+    import httpx
+    push.answers[:] = [503, httpx.ConnectError("offline"), 201]; push.push.send("x"); until(lambda: len(push.sent) == 3); assert push.push.on; push.answers[:] = [410]; push.push.send("x"); until(lambda: not push.push.on); assert len(push.sent) == 4 and push.door.phones[0]["name"] == "iPhone"
+
+
+@pytest.fixture
+def pocket(make, monkeypatch):
+    """The phone has notifications on. `buzzed` is what it was sent."""
+    monkeypatch.setattr(talk, "SEEN_WITHIN", .06)
+    def go(*pieces, **more): app, chat, line = make(*pieces, **more); buzzed = []; chat.buzz, chat.can_buzz = lambda text, title="Vector", keep=0, topic="": buzzed.append((title, text)), lambda: True; return app, chat, line, buzzed
+    return go
+
+
+def test_it_buzzes_only_if_your_phone_isnt_showing_it(pocket):
+    app, chat, line, buzzed = pocket("It's **done**, see https://a.example/b."); chat.say("one"); until(lambda: line.of("seen")); chat.seen(line.of("seen")[0]); time.sleep(.12); assert not buzzed, "it was on the screen"
+    chat.say("two"); until(lambda: buzzed); assert buzzed == [("Vector", "It's done, see a.example")] ; chat.leave(line); chat.say("three"); until(lambda: len(buzzed) == 2)
+    chat.say("four", "mac"); until(lambda: len(app.brain.seen) == 4); time.sleep(.1); assert len(buzzed) == 2, "that one was asked on the Mac"
+
+
+def test_private_things_stay_off_your_lock_screen(pocket): app, chat, line, buzzed = pocket("Mia says hi"); chat.say("read my texts"); until(lambda: buzzed); assert buzzed == [("Vector", "Your answer is ready.")]
+
+
+def test_a_question_buzzes_you_unless_its_answered_first(pocket):
+    from threading import Thread
+    app, chat, line, buzzed = pocket(); chat.spoke("phone"); got = []; ask = lambda: got.append(app.approvals.ask("Shall I send this to Mia?")); Thread(target=ask).start(); until(lambda: buzzed); assert buzzed == [("I need a yes or no", "Shall I send this to Mia?")]; chat.say("yes"); until(lambda: got == [True])
+    Thread(target=ask).start(); until(lambda: chat.asking); app.approvals.answer(True); time.sleep(.12); assert len(buzzed) == 1, "it was answered on the Mac"
+
+
+def test_news_buzzes_your_phone_so_the_mac_can_stay_quiet(pocket): app, chat, line, buzzed = pocket(); chat.leave(line); assert chat.tell("Tea is done.") is False and not buzzed; chat.spoke("phone"); assert chat.tell("Tea is done.") is True and buzzed == [("Vector", "Tea is done.")]
+
+
+def test_your_phone_can_turn_them_on_and_off(web):
+    buzzed = []; web.chat.buzz = lambda text, **k: buzzed.append(text); do = lambda **given: web.page.post("/do", json={"do": "push", **given}, headers=web.auth).status_code; assert do(sub=subscribed(), first=True) == 200 and web.door.phones[0]["push"]["auth"] and len(buzzed) == 1 and do(sub=subscribed()) == 200 and len(buzzed) == 1
+    assert do(sub=subscribed("https://evil.com/x")) == 400 and web.door.phones[0]["push"]["endpoint"].startswith("https://web.push"); assert do(sub=None) == 200 and "push" not in web.door.phones[0]; web.chat._unseen[3] = Bag(cancel=lambda: buzzed.append("cancelled")); web.page.post("/do", json={"do": "got", "n": 3}, headers=web.auth); assert buzzed[-1] == "cancelled" and not web.chat._unseen
