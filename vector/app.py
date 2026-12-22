@@ -626,7 +626,9 @@ class VectorApp(F.NSObject):
     def mindChanged(self) -> None:
         if self.mindShown and not self.mindWaiting:  # many can change at once, so they're told together
             self.mindWaiting = True
-            Timer(1.5, lambda: AppHelper.callAfter(self.tellMind)).start()
+            soon = Timer(1.5, lambda: AppHelper.callAfter(self.tellMind))
+            soon.daemon = True  # so closing Vector never waits for it
+            soon.start()
 
     @objc.python_method
     def tellMind(self) -> None:
