@@ -99,6 +99,8 @@ def web_press(label: str, sends: bool, place: str = "") -> Verdict:
     """Pressing something in Vector's own browser. `sends` is True if it would send off a filled-in form."""
     verdict = press(label, "", place)
     if verdict.what == GO and sends and not _LOOKING.search(label):
+        if _SCHOOL.search(place):
+            return Verdict(NEVER, "it would send a form on a school page, and you always hand things in yourself")
         return Verdict(ASK, "it would send what's filled in on that page")
     return verdict
 
@@ -106,6 +108,8 @@ def web_press(label: str, sends: bool, place: str = "") -> Verdict:
 def web_type(text: str, field: str, secure: bool, enter: bool, search: bool, place: str = "") -> Verdict:
     verdict = type_text(text, field, secure, "", place)
     if verdict.what == GO and enter and not search:
+        if _SCHOOL.search(place):
+            return Verdict(NEVER, "pressing Return on a school page can hand something in, and you always do that yourself")
         return Verdict(ASK, "pressing Return there could send it")
     return verdict
 
@@ -138,7 +142,7 @@ def keys(combo: str, app: str = "", place: str = "") -> Verdict:
     if {"cmd", "delete"} <= parts:
         return Verdict(ASK, "it would move something to the Trash")
     if "return" in parts and _SCHOOL.search(where):
-        return Verdict(ASK, "on a school page that can hand something in")
+        return Verdict(NEVER, "on a school page that can hand something in, and you always do that yourself")
     if "return" in parts and ("cmd" in parts or _TALKING_APPS.search(where)):
         return Verdict(ASK, "that would send it")
     if {"cmd", "shift", "d"} <= parts and "mail" in where.lower():

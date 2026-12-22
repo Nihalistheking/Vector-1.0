@@ -31,7 +31,8 @@ def test_keys():
     assert s.keys("cmd+c", "Pages") and s.keys("return", "TextEdit") and s.keys("cmd+s", "Pages")
     assert s.keys("return", "Messages").what == s.ASK and s.keys("cmd+return", "Chrome", "mail.google.com").what == s.ASK
     assert s.keys("cmd+delete", "Finder").what == s.ASK and s.keys("command+shift+backspace", "Finder").what == s.NEVER
-    assert s.keys("enter", "Chrome", "schoology.com").what == s.ASK
+    for combo in ("enter", "return", "cmd+return"): assert s.keys(combo, "Chrome", "myschool.schoology.com").what == s.NEVER, combo
+    assert s.keys("return", "Chrome", "Google Classroom").what == s.NEVER and s.keys("tab", "Chrome", "schoology.com")
 
 
 def test_claude_cannot_see_blocked_apps_or_banks():
@@ -115,3 +116,11 @@ def test_you_choose_what_claude_never_sees():
     for app, place in (("Discord", ""), ("discord", ""), ("Discord PTB", ""), ("Notes", "Shopping"), ("Google Chrome", "Discord | #general"), ("Google Chrome", "My Diary - Google Docs"), ("Google Chrome", "WhatsApp Web")): assert s.look(app, place, True, mine).what == s.NEVER, (app, place)
     for app, place in (("Pages", "Lab"), ("Google Chrome", "Discordant harmony in Bach"), ("Google Chrome", "Messages of the Gettysburg Address"), ("Notability", "Chem")): assert s.look(app, place, True, mine), (app, place)
     assert s.look("Discord", "", False, mine), "Qwen4 stays on this Mac, so it may"
+
+
+def test_no_way_round_the_schoolwork_rule():
+    """Every route that could hand something in, on every kind of school site."""
+    for place in ("Quiz 4 https://fuhsd.schoology.com/assignment/1", "https://classroom.google.com/c/1", "https://canvas.instructure.com/x", "https://www.gradescope.com", "https://apclassroom.collegeboard.org"):
+        for label in ("Submit", "Submit Assignment", "Turn in", "Hand in", "Submit quiz", "Finish attempt"): assert s.press(label, "Google Chrome", place).what == s.NEVER == s.web_press(label, True, place).what, (label, place)
+        assert s.web_press("Continue", True, place).what == s.NEVER and s.web_type("42", "Answer", False, True, False, place).what == s.NEVER and s.keys("return", "Google Chrome", place).what == s.NEVER
+        assert s.web_type("42", "Answer", False, False, False, place) and s.web_type("limits", "Search", False, True, True, place) and s.press("Next", "Google Chrome", place), "it can still read, search and help fill things in"
