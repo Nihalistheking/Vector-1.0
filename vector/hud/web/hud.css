@@ -115,6 +115,7 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .side .panel.on:hover{transform:translateZ(26px)}
 
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.row>:last-child{text-align:right;white-space:nowrap}
+.row>button{flex:none}
 .bar{position:relative;height:3px;background:var(--faint)}.bar>i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--mid),var(--ice));box-shadow:0 0 10px var(--mid)}.bar>u{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--warn)}
 .none{color:var(--soft);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 svg text{fill:var(--ink);font-family:inherit}

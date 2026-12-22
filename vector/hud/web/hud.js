@@ -325,7 +325,7 @@ const HEAR = {
   state(name) {
     const was = live.state; live.state = holo.state = name; if (!/listening|speaking/.test(name)) holo.voice = 0;
     body.classList.toggle('listening', name === 'listening'); if (name !== was && /listening|speaking/.test(name)) holo.pulse?.(); if (name === 'idle' && bridge) focus(null);
-    if (bridge) { if (name === 'listening') { live.turn = {title: 'Listening', brain: '', steps: [], at: performance.now()}; step('Listening to you'); } if (name === 'thinking') { if (was !== 'listening') live.turn = {title: 'Thinking', brain: live.brain, steps: [], at: performance.now()}; step('Turning your voice into text'); } if (/idle|stopped/.test(name)) step(null); }
+    if (bridge) { if (name === 'listening') { live.turn = {title: 'Listening', brain: '', steps: [], at: performance.now()}; step('Listening to you'); } if (name === 'thinking') { if (was !== 'listening') live.turn = {title: 'Thinking', brain: live.brain, steps: [], at: performance.now()}; if (was === 'listening') step('Turning your voice into text'); } if (/idle|stopped/.test(name)) step(null); }
     $('#wires').classList.toggle('busy', /thinking|speaking|working/.test(name)); if (name === 'stopped') setTimeout(() => { if (live.state === 'stopped') { live.state = holo.state = 'idle'; live.note = ''; rest(); } }, 1700);
     top(); if (name === 'idle' && was === 'loading') begin();
   },
