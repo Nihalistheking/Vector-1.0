@@ -3,12 +3,16 @@
 #import <Cocoa/Cocoa.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <sqlite3.h>
+#import <sys/stat.h>
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"  // newer texts are stored in an old format, which only NSUnarchiver reads
 
 static NSString *setting(const char *name, NSString *otherwise) { const char *v = getenv(name); return v ? @(v) : otherwise; }
 static NSString *base(void) { return setting("VECTOR_TEXTS_TO", @"http://127.0.0.1:8740"); }
 static NSString *history(void) { return setting("VECTOR_TEXTS_DB", [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Messages/chat.db"]); }
 static BOOL trying(void) { return getenv("VECTOR_TEXTS_OUT") != NULL; }  // for tests: what it would send goes into a file instead
+
+// Whoever built it has Messages signed in as themselves, so it must never run there. It would ask them to sign in as Vector
+static BOOL wrongUser(void) { struct stat s; return !trying() && stat(NSBundle.mainBundle.bundlePath.fileSystemRepresentation, &s) == 0 && s.st_uid == getuid(); }
 
 @interface Helper : NSObject <NSApplicationDelegate>
 @property NSUserDefaults *kept;
@@ -156,7 +160,16 @@ static BOOL trying(void) { return getenv("VECTOR_TEXTS_OUT") != NULL; }  // for 
   if (done[0] && done[1] && done[2]) self.problem.stringValue = @"All set. Switch back to your own user, and leave this one signed in.";
 }
 
+- (void)turnBack {
+  [SMAppService.mainAppService unregisterAndReturnError:nil];
+  NSAlert *a = [NSAlert new]; a.messageText = @"This one isn't for you"; a.informativeText = @"Vector Texts only works in the Mac user you make for Vector. Nothing was changed. Were you looking for Vector itself?";
+  [a addButtonWithTitle:@"Open Vector"]; [a addButtonWithTitle:@"Close"]; [NSApp activateIgnoringOtherApps:YES];
+  if ([a runModal] == NSAlertFirstButtonReturn) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:[@"~/Applications/Vector.app" stringByExpandingTildeInPath]]];
+  [NSApp terminate:nil];
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+  if (wrongUser()) { [self turnBack]; return; }
   self.kept = getenv("VECTOR_TEXTS_KEPT") ? [[NSUserDefaults alloc] initWithSuiteName:@(getenv("VECTOR_TEXTS_KEPT"))] : NSUserDefaults.standardUserDefaults;
   self.last = [self.kept objectForKey:@"last"] ? [[self.kept objectForKey:@"last"] longLongValue] : -1;
   self.awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Passing on texts"];
@@ -185,8 +198,9 @@ static BOOL trying(void) { return getenv("VECTOR_TEXTS_OUT") != NULL; }  // for 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)any { [self.window makeKeyAndOrderFront:nil]; return YES; }
 @end
 
-int main(void) {
+int main(int count, const char **words) {
   @autoreleasepool {
+    if (count > 1 && !strcmp(words[1], "--check")) { if (wrongUser()) [SMAppService.mainAppService unregisterAndReturnError:nil]; puts(wrongUser() ? "wrong user" : "right user"); return 0; }
     NSApplication *app = NSApplication.sharedApplication; Helper *helper = [Helper new]; app.delegate = helper; [app setActivationPolicy:trying() ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular]; [app run];
   }
 }

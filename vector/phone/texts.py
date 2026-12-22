@@ -101,7 +101,7 @@ class Texts:
 
     def install(self) -> Path:
         """Puts the helper where every user on this Mac can open it."""
-        built, there = self._folder / HELPER, SHARED / HELPER
+        built, there = self._folder / "helper.noindex" / HELPER, SHARED / HELPER  # that folder's name keeps it out of Spotlight, so you don't open it by mistake
         if not built.exists():
             subprocess.run([str(ROOT / "launcher/texts/build.sh"), str(built)], check=True, capture_output=True, timeout=120)
         if not there.exists():

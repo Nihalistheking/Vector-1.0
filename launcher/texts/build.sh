@@ -2,7 +2,7 @@
 # Builds Vector Texts, the helper for Vector's own Messages account. Rebuilding it means allowing Full Disk Access again.
 set -e
 cd "$(dirname "$0")"
-app="${1:-../../data/Vector Texts.app}"
+app="${1:-../../data/helper.noindex/Vector Texts.app}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
 cp ../Vector.icns "$app/Contents/Resources/Vector.icns"

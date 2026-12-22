@@ -157,3 +157,10 @@ def test_playing_one_particular_thing(monkeypatch):
     assert "isn't a Spotify" in h.do("play_music", {"link": 'x" to quit'}) and len(ran) == 1
     for q in ("[4 PM] Play some Daft Punk", "[4 PM] Vector, put on my study playlist", "Can you play Clair de Lune"): assert NEEDED.search(q), q
     for q in ("[4 PM] What role did farms play in the economy?", "[4 PM] Explain fair play"): assert not NEEDED.search(q), q
+
+
+def test_a_test_copy_never_touches_your_keychain():
+    """A copy that did once made macOS ask for the user's password. It must not even get as far as asking."""
+    import subprocess, sys
+    code = "import Security as S\nfrom vector.hands import keychain as k\nS.SecItemCopyMatching = S.SecItemAdd = S.SecItemDelete = lambda *a: 1 / 0\nassert k.load('schoology') is None and k.save('schoology', {}) is False and k.forget('schoology') is None"
+    import os; assert subprocess.run([sys.executable, "-c", code], env={**os.environ, "VECTOR_DATA": "/tmp/x"}, timeout=30).returncode == 0

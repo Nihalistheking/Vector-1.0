@@ -121,6 +121,9 @@ def helper(tmp_path_factory):
     app = tmp_path_factory.mktemp("helper") / "Vector Texts.app"; subprocess.run([str(module.ROOT / "launcher/texts/build.sh"), str(app)], check=True, capture_output=True, timeout=60); return app / "Contents/MacOS/Vector Texts"
 
 
+def test_it_wont_run_for_the_person_who_built_it(helper): assert subprocess.run([str(helper), "--check"], capture_output=True, text=True, timeout=10).stdout.strip() == "wrong user"
+
+
 def test_the_real_helper_passes_texts_both_ways(make, helper, tmp_path):
     import Foundation as F
     import socket

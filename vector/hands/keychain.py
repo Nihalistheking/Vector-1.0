@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 
 import Foundation as F
 import Security as S
 
 log = logging.getLogger("vector.keychain")
 SERVICE = "Vector"
+TRYING = bool(os.environ.get("VECTOR_DATA"))  # a test copy never touches your Keychain, so macOS never has to ask you about one
 
 
 def _which(name: str) -> dict:
@@ -16,6 +18,8 @@ def _which(name: str) -> dict:
 
 
 def save(name: str, secret: dict) -> bool:
+    if TRYING:
+        return False
     raw = json.dumps(secret).encode()
     data = F.NSData.dataWithBytes_length_(raw, len(raw))
     S.SecItemDelete(_which(name))
@@ -27,9 +31,13 @@ def save(name: str, secret: dict) -> bool:
 
 
 def load(name: str) -> dict | None:
+    if TRYING:
+        return None
     status, data = S.SecItemCopyMatching({**_which(name), S.kSecReturnData: True, S.kSecMatchLimit: S.kSecMatchLimitOne}, None)
     return json.loads(bytes(data)) if status == 0 and data else None
 
 
 def forget(name: str) -> None:
+    if TRYING:
+        return
     S.SecItemDelete(_which(name))
