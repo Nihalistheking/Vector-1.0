@@ -56,6 +56,7 @@ from .phone import link
 from .phone.link import GET_IT as GET_TAILSCALE
 from .phone.setup import Phone
 from .phone.talk import BYE, RULE as BY_TEXT, Chat
+from .phone.texts import Texts
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
 from .voice.chimes import Chimes
@@ -166,6 +167,7 @@ class VectorApp(F.NSObject):
         self.chat.on_mac = lambda what, value: AppHelper.callAfter(self.hud.hear, "chat", [what, value])
         self.approvals.elsewhere = self.chat.where_to_ask
         self.phone = Phone(self.chat, config.DATA, lambda state: AppHelper.callAfter(self.hud.hear, "phone", state), lambda: self.choices.now["phone_awake"], self.session.announce)
+        self.texts = Texts(self.chat, self.phone, config.DATA, lambda state: AppHelper.callAfter(self.hud.hear, "texts", state), self.session.announce)
         self.wake.hung_up = lambda: AppHelper.callAfter(self.setCall, False, "I hung up, because it went quiet.")
         self.showGoogle()
         self.loadPlugins()
@@ -190,6 +192,7 @@ class VectorApp(F.NSObject):
         every(6, lambda _: self.hud.showing and self.showPermissions())
         self.showPermissions()
         every(15, lambda _: self.keepTime())
+        every(5, lambda _: self.texts.tick())
         Thread(target=self.watchTexts, name="texts", daemon=True).start()
         Thread(target=self.watchMail, name="mail", daemon=True).start()
         Thread(target=self.startMind, name="mind", daemon=True).start()
@@ -235,6 +238,8 @@ class VectorApp(F.NSObject):
             Thread(target=self.startParts, name="parts", daemon=True).start()
             if self.choices.now["phone"]:
                 Thread(target=self.phone.set_up, daemon=True).start()
+            if self.choices.now["texts"]:
+                Thread(target=self.texts.start, daemon=True).start()
             Thread(target=startup.first_time, args=(self.choices.now["at_login"],), daemon=True).start()  # on its own, so whatever macOS says, Vector still talks
             if not self.byTheMac:  # when the Mac opens it, it waits quietly for you
                 hour, name = datetime.now().hour, f", {self.choices.call_you}" if self.choices.call_you else ""
@@ -442,6 +447,24 @@ class VectorApp(F.NSObject):
             {"set_up": self.phone.set_up, "connect": self.phone.connect, "code": self.phone.new_code, "forget": self.phone.forget, "off": self.phone.stop}[what]()
 
     @objc.python_method
+    def pressTexts(self, what: str) -> None:
+        """The buttons under Controls, in Texting."""
+        if what in ("set_up", "off"):
+            self.choices.set("texts", what == "set_up")
+            AppHelper.callAfter(self.hud.hear, "choices", self.choices.now)
+        go = lambda url: AppHelper.callAfter(lambda: A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(url)) and None)
+        if what == "users":
+            go("x-apple.systempreferences:com.apple.Users-Groups-Settings.extension")
+        elif what == "apple":
+            go("https://account.apple.com/account")
+        elif what == "access":
+            go("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+            there = F.NSURL.fileURLWithPath_(str(self.texts.install()))
+            AppHelper.callAfter(lambda: A.NSWorkspace.sharedWorkspace().activateFileViewerSelectingURLs_([there]) and None)
+        else:
+            {"set_up": self.texts.set_up, "code": self.texts.new_hello, "forget": self.texts.forget, "off": self.texts.stop}[what]()
+
+    @objc.python_method
     def phoneChanged(self) -> None:
         self.phone.tell()
 
@@ -449,7 +472,7 @@ class VectorApp(F.NSObject):
     def stepped(self, step: str) -> None:
         """What it's doing right now, shown wherever you asked."""
         if self.chat.turn and self.session.state in ("idle", "stopped"):
-            self.chat.send("step", step)
+            self.chat.step(step)
         else:
             AppHelper.callAfter(self.hud.hear, "step", step)
 
@@ -730,6 +753,8 @@ class VectorApp(F.NSObject):
             self.setCall(bool(value))
         elif what == "phone" and value in PHONE_BUTTONS:
             Thread(target=self.pressPhone, args=(value,), name="phone setup", daemon=True).start()
+        elif what == "texts" and value in ("set_up", "users", "access", "apple", "code", "forget", "off"):
+            Thread(target=self.pressTexts, args=(value,), name="texts setup", daemon=True).start()
         elif what == "ask" and str(value).strip():
             self.chat.spoke("voice")
             self.session.ask(str(value).strip()[:4000])
@@ -1040,6 +1065,8 @@ class VectorApp(F.NSObject):
             return instant.answer(text)
         if command.do == "call":
             if self.chat.from_phone:
+                if command.value and self.chat.by_message:
+                    return "I can't take regular calls. Open my page on your home screen and tap Call, and I'll pick up."
                 return "Tap Call at the top of this page, and I'll pick up." if command.value else "Goodbye."
             AppHelper.callAfter(self.setCall, command.value)
         elif command.do == "open" and self.chat.from_phone:
@@ -1106,7 +1133,7 @@ class VectorApp(F.NSObject):
             if not (found := when.length(value)):
                 return None
             label = self.timers.start(found[0].total_seconds(), command.reply)
-            if self.chat.from_phone:
+            if self.chat.from_phone and not self.chat.by_message:
                 for going in [t for t in self.timers.going() if t[0] == label]:
                     self.chat.show(cards.timer(*going))
             return f"{label[:1].upper()}{label[1:]}, starting now."

@@ -58,8 +58,12 @@ Each of these is a folder in `vector/parts`. `vector/parts/README.md` says how t
 
 ## Texting and calling, from your Mac or your phone
 
+- **Texting it like anyone else:** Vector can have its own contact in Messages. It answers questions, takes photos and documents, and asks before sending
+  or deleting ("Reply yes or no"). Messages allows one account for each Mac user, so Vector gets a Mac user and an Apple account of its own. Controls,
+  Texting, walks you through it. Two steps need the password of whoever set up this Mac. After each restart, switch to the Vector user once, then back.
+  Only your number counts, which you prove by texting it a code. The helper there is `launcher/texts`, and it only talks to Vector on this Mac.
 - **On your Mac:** the Chat page answers in writing, without a sound. Call, on the Home or Chat page or in the menu bar, starts a hands-free call.
-- **On your phone:** a page of Vector's own that you add to your home screen, with the same chat, the same cards and a Call button. Your Mac has to be
+- **Calling it, and a chat with cards:** a page of Vector's own that you add to your home screen, with the same chat, the same cards and a Call button. Your Mac has to be
   on, awake and running Vector. It stays awake by itself while it's plugged in, unless you turn that off, and closing the lid still puts it to sleep.
 - **Setting it up, once:** Controls, Your phone, Set it up. Get Tailscale (free) on the Mac and the phone, sign in to both with the same account, press
   Connect, then point the phone's camera at the code.

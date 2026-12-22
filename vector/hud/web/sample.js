@@ -3,6 +3,7 @@
 // The interface says "Sample day" whenever this is showing. Nothing here is real.
 const SAMPLE = {
   chat: [['you', 'what do i need to bring to bio tomorrow'], ['vector', 'A pencil and your lab notes. The test is at nine in room 214, and it covers units four and five.'], ['you', 'ok make me a study guide for it'], ['vector', 'On it. I’ll text you when it’s ready.'], ['vector', 'Your study guide is done. It’s in Google Drive: https://docs.google.com/document/study-guide']],
+  texts: {on: true, here: true, ready: true, user: true, mine: ['+15550100142'], code: '', hello: ''},
   phone: {on: true, step: 'ready', url: 'https://vector.example.ts.net/', qr: '', code: '', phones: [{name: 'iPhone', since: '2026-12-22', buzz: true}], here: 1, call: false},
   start: (d => (d.setDate(d.getDate() - (d.getDay() + 6) % 7), d.setHours(16, 14, 0, 0), d))(new Date()),
   today: [{at: '17:00', to: '18:30', what: 'Robotics practice'}, {at: '19:30', to: '20:15', what: 'Algebra review'}, {at: '21:00', to: '21:45', what: 'Start SAT prep'}],

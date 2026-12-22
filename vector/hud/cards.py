@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import date, datetime, timedelta
 
 from ..hands import school
+from ..hands.timers import remaining
 
 ABOUT_TODAY = re.compile(r"\b(?:what s|what is|whats) (?:next|up next|coming up|on (?:today|tomorrow|this week|my (?:calendar|schedule)))\b|\bmy (?:day|week|schedule|calendar|agenda|plans)\b|\bam i (?:free|busy)\b|"
                          r"\bdo i have (?:anything |something |stuff |plans )?(?:going on|today|tonight|tomorrow|this|on)\b|\b(?:briefing|brief me|catch me up)\b|\bup next\b", re.I)
@@ -121,3 +123,26 @@ def clean(text: str) -> dict | None:
         card["note"] = short(said["note"], 200)
     has = card.get("items") or card.get("value") or card.get("rows") or card.get("values") or card.get("big") or card.get("text")
     return card if has else None
+
+
+def in_words(card: dict) -> str:
+    """The same card as plain lines, for places that can't show one, such as a text message."""
+    kind, items, lines = card.get("kind"), card.get("items") or [], []
+    line = lambda a, b="": f"{a}: {b}" if a and b else str(a or b or "")
+    if kind in ("list", "day"):
+        lines = ([line(card.get("next"), card.get("when"))] if kind == "day" else []) + ["• " + line(x.get("text"), x.get("open") or x.get("side")) if isinstance(x, dict) else f"• {x}" for x in items]
+    elif kind == "steps":
+        lines = [f"{i}. {x}" for i, x in enumerate(items, 1)]
+    elif kind == "grades":
+        lines = ["• " + line(x["name"], x["shown"]) for x in items]
+    elif kind == "number":
+        lines = [line(card.get("label"), card.get("value"))]
+    elif kind == "compare":
+        lines = ["• " + line(row[0], ", ".join(row[1:])) for row in card.get("rows") or [] if row]
+    elif kind == "chart":
+        lines = ["• " + line(a, f"{v:g}{card.get('unit') or ''}") for a, v in zip(card.get("labels") or [], card.get("values") or []) if a] or [line(card.get("title"), card.get("corner"))]
+    elif kind == "text":
+        lines = [card.get("big"), card.get("text")]
+    elif kind == "timer":
+        lines = [f"{card['name']}: {remaining(max(0, card['ends'] - time.time()))} left"]
+    return "\n".join(str(x) for x in [*lines, card.get("note")] if x)

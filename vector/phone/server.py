@@ -30,15 +30,48 @@ LOOKS = {"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; s
 MOST = 256_000  # the biggest thing a phone may send at once: about eight seconds of sound
 
 
-class Doorkeeper:
-    """Decides which phones may come in."""
+class Code:
+    """Six numbers that work once. After five wrong tries, or ten minutes, it takes a new one."""
     GOOD_FOR, TRIES = 600, 5
 
-    def __init__(self, file: Path, now=time.time) -> None:
-        self._file, self._now, self._lock = file, now, Lock()
+    def __init__(self, now=time.time) -> None:
+        self._now, self._lock = now, Lock()
         self._code, self._good_until, self._tries = "", 0.0, 0
-        self.phones: list[dict] = read_file(file, [])
-        self.paired, self.changed = lambda name: None, lambda: None
+
+    @property
+    def now(self) -> str:
+        return self._code if self._now() < self._good_until and self._tries < self.TRIES else ""
+
+    def new(self) -> str:
+        with self._lock:
+            self._code, self._good_until, self._tries = f"{secrets.randbelow(10 ** 6):06}", self._now() + self.GOOD_FOR, 0
+            return self._code
+
+    def fits(self, said: str) -> bool:
+        with self._lock:
+            good = self.now
+            self._tries += 1
+            if not good or not hmac.compare_digest(str(said).encode(), good.encode()):
+                return False
+            self._code = ""
+            return True
+
+    def clear(self) -> None:
+        self._code = ""
+
+
+class Doorkeeper:
+    """Decides which phones may come in. `texts` is the helper for Vector's own Messages account, which may only pass texts."""
+    GOOD_FOR = Code.GOOD_FOR
+
+    def __init__(self, file: Path, now=time.time) -> None:
+        self._file, self._lock, self._one = file, Lock(), Code(now)
+        self._all: list[dict] = read_file(file, [])
+        self.paired, self.changed, self.joined = lambda name: None, lambda: None, lambda: None
+
+    @property
+    def phones(self) -> list[dict]:
+        return [p for p in self._all if p.get("as") != "texts"]
 
     @staticmethod
     def mark(key: str) -> str:
@@ -46,45 +79,44 @@ class Doorkeeper:
 
     @property
     def code(self) -> str:
-        return self._code if self._now() < self._good_until and self._tries < self.TRIES else ""
+        return self._one.now
 
     def new_code(self) -> str:
-        with self._lock:
-            self._code, self._good_until, self._tries = f"{secrets.randbelow(10 ** 6):06}", self._now() + self.GOOD_FOR, 0
-            return self._code
+        return self._one.new()
 
-    def pair(self, code: str, name: str) -> str | None:
-        """The phone's key, if the code is right. After five wrong tries, or ten minutes, it takes a new code from the Mac."""
-        with self._lock:
-            good = self.code
-            self._tries += 1
-            if not good or not hmac.compare_digest(str(code).encode(), good.encode()):
-                return None
-            self._code, key = "", secrets.token_urlsafe(32)
-            self.phones = [*self.phones, {"key": self.mark(key), "name": re.sub(r"[^\w .'’-]", "", str(name))[:40] or "Phone", "since": time.strftime("%Y-%m-%d")}][-6:]
-            save_file(self._file, self.phones)
-        log.info("Paired a phone")
-        self.paired(self.phones[-1]["name"])
+    def pair(self, code: str, name: str, texts: bool = False) -> str | None:
+        """A key of its own, if the code is right."""
+        if not self._one.fits(code):
+            return None
+        key = secrets.token_urlsafe(32)
+        new = {"key": self.mark(key), "name": re.sub(r"[^\w .'’-]", "", str(name))[:40] or "Phone", "since": time.strftime("%Y-%m-%d"), **({"as": "texts"} if texts else {})}
+        with self._lock:  # one helper, and the last six phones
+            helper = [p for p in self._all if p.get("as") == "texts"]
+            self._all = [*self.phones, new] if texts else [*helper, *[*self.phones, new][-6:]]
+            save_file(self._file, self._all)
+        log.info("Paired %s", "the helper for texts" if texts else "a phone")
+        self.joined() if texts else self.paired(new["name"])
         return key
 
-    def knows(self, key: str) -> bool:
+    def knows(self, key: str, texts: bool = False) -> bool:
         mark = self.mark(key)
-        return bool(key) and any(hmac.compare_digest(mark, p["key"]) for p in self.phones)
+        return bool(key) and any(hmac.compare_digest(mark, p["key"]) for p in self._all if (p.get("as") == "texts") is texts)
 
     def set_push(self, who: str, sub: dict | None) -> bool:
         """Where one phone's notifications go, or None to stop them. `who` is its key's mark, as kept in the file."""
         with self._lock:
             if not any(p["key"] == who for p in self.phones):
                 return False
-            self.phones = [{**{k: v for k, v in p.items() if k != "push"}, **({"push": sub} if sub else {})} if p["key"] == who else p for p in self.phones]
-            save_file(self._file, self.phones)
+            self._all = [{**{k: v for k, v in p.items() if k != "push"}, **({"push": sub} if sub else {})} if p["key"] == who else p for p in self._all]
+            save_file(self._file, self._all)
         self.changed()
         return True
 
     def forget(self) -> None:
         with self._lock:
-            self.phones, self._code = [], ""
-            save_file(self._file, [])
+            self._one.clear()
+            self._all = [p for p in self._all if p.get("as") == "texts"]
+            save_file(self._file, self._all)
 
 
 class Line:
@@ -107,14 +139,14 @@ def allowed_host(host: str) -> bool:
     return bool(re.fullmatch(r"(?:[a-z0-9-]+\.)+ts\.net(?::443)?|(?:127\.0\.0\.1|localhost)(?::\d+)?", host.lower()))
 
 
-async def body(request) -> bytes:
+async def body(request, most: int = MOST) -> bytes:
     """What the phone sent, given up on the moment it's too big."""
-    got = b""
+    got = bytearray()
     async for piece in request.stream():
         got += piece
-        if len(got) > MOST:
+        if len(got) > most:
             raise OverflowError
-    return got
+    return bytes(got)
 
 
 def build(chat: Chat, door: Doorkeeper, still_here: float = 15):
@@ -122,12 +154,12 @@ def build(chat: Chat, door: Doorkeeper, still_here: float = 15):
     from starlette.responses import JSONResponse, Response, StreamingResponse
     from starlette.routing import Route
 
-    def guarded(do, open_to_all: bool = False):
+    def guarded(do, open_to_all: bool = False, texts: bool = False):
         async def go(request):
             host, came_from = request.headers.get("host", ""), request.headers.get("origin", "")
             if not allowed_host(host) or (came_from and came_from.split("://")[-1] != host):
                 return Response("No", 403)
-            if not open_to_all and not door.knows(request.headers.get("authorization", "").removeprefix("Bearer ")):
+            if not open_to_all and not door.knows(request.headers.get("authorization", "").removeprefix("Bearer "), texts):
                 return Response("Pair this phone first", 401)
             try:
                 return await do(request)
@@ -147,7 +179,7 @@ def build(chat: Chat, door: Doorkeeper, still_here: float = 15):
     async def pair(request):
         given = json.loads(await body(request))
         await asyncio.sleep(.4)  # so guessing is slow
-        key = door.pair(str(given.get("code", ""))[:12], str(given.get("name", "")))
+        key = door.pair(str(given.get("code", ""))[:12], str(given.get("name", "")), given.get("as") == "texts")
         return JSONResponse({"key": key}) if key else Response("That code didn't work", 403)
 
     async def events(request):
@@ -199,7 +231,22 @@ def build(chat: Chat, door: Doorkeeper, still_here: float = 15):
             await asyncio.to_thread(call.feed, sound, request.query_params.get("over") == "1")
         return Response(status_code=204)
 
-    return Starlette(routes=[Route("/", guarded(page, True)), Route("/pair", guarded(pair, True), methods=["POST"]), Route("/events", guarded(events)), Route("/do", guarded(do), methods=["POST"]),
+    # The helper for Vector's own Messages account
+    async def texts(request):
+        after, ready, ends = int(request.query_params.get("after") or 0), request.query_params.get("ready") == "1", time.monotonic() + still_here
+        while not (send := chat.texts.waiting(after, ready)) and time.monotonic() < ends:
+            await asyncio.sleep(.1)
+        return JSONResponse({"send": send, "mine": chat.texts.mine})
+
+    async def texted(request):
+        given = json.loads(await body(request, 30_000_000))  # it can bring a few photos
+        if given.get("failed") is not None:
+            log.warning("Messages wouldn't send a text: %s", str(given["failed"])[:160])
+        else:
+            await asyncio.to_thread(chat.texts.got, str(given["from"])[:200], str(given["text"])[:4000], (given.get("files") or [])[:4], int(given.get("other") or 0))
+        return JSONResponse({})
+
+    return Starlette(routes=[Route("/texts", guarded(texts, texts=True)), Route("/texted", guarded(texted, texts=True), methods=["POST"]), Route("/", guarded(page, True)), Route("/pair", guarded(pair, True), methods=["POST"]), Route("/events", guarded(events)), Route("/do", guarded(do), methods=["POST"]),
                              Route("/hear", guarded(hear), methods=["POST"]), Route("/{name}", guarded(file, True))])
 
 

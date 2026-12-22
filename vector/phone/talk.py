@@ -28,16 +28,17 @@ log = logging.getLogger("vector.phone")
 BYE = re.compile(r"^\W*(?:ok(?:ay)?\W+|all right\W+|thanks?(?: you)?\W+)*(?:good ?bye|bye(?:[\s-]?bye)?|hang up|end (?:the |this )?call|talk (?:to you )?(?:later|soon)|that(?:'s| is|’s) (?:all|it)(?: for now)?)\b[\w\s,.!'’]{0,24}$", re.I)
 HOUR = 3600
 SEEN_WITHIN = 4  # how many seconds your phone gets to put something on its screen before it buzzes instead
-SAID = {("mac", False): ", by text", ("phone", False): ", by text from their phone", ("phone", True): ", on a call from their phone"}
+SAID = {("messages", False): ", by text message", ("mac", False): ", by text", ("phone", False): ", by text from their phone", ("phone", True): ", on a call from their phone"}
 RULE = ("A message marked \"by text\" is one the user typed in a chat, and your answer is read there, not heard: links and short plain lists are fine. If it's from their phone, they're probably away from this Mac, "
-        "so don't put things on its screen unless they ask. Cards show up in the chat instead.")
+        "so don't put things on its screen unless they ask. Cards show up in the chat instead. \"By text message\" means your answer arrives in Messages like a friend's text: keep it short and plain, "
+        "with no headings or tables, and never use a card there, because it can't be shown. Put everything in the words. Photos and files they text you are listed with their message, so look at them first.")
 LOOKS = {"look", "show_waiting", "due", "turn_up", "open"}         # buttons that only make sense in front of the Mac
 PRESSES = {"stop_timer", "stop_job", "music"}                      # what a card on the phone may do, along with its own part's buttons
 
 
 class Turn:
-    def __init__(self, text: str, where: str, aloud: bool) -> None:
-        self.text, self.where, self.aloud, self.cancel = text, where, aloud, Event()
+    def __init__(self, text: str, where: str, aloud: bool, files: list[str] = ()) -> None:
+        self.text, self.where, self.aloud, self.files, self.cancel = text, where, aloud, list(files), Event()
 
 
 def packed(sound: np.ndarray) -> str:
@@ -72,6 +73,8 @@ class Chat:
         self.buzz = lambda text, title="Vector", keep=0, topic="": None  # sends a notification to your phone (see push.py)
         self.can_buzz, self.push_key = lambda: False, lambda: ""
         self._nudges, self._unseen = 0, {}          # what your phone hasn't shown yet
+        self.text, self.texts = lambda words: False, None  # Vector's own contact in Messages (see texts.py)
+        self._unsent = ""                           # what's still to go there
         self._lock, self._todo = RLock(), Queue()
         self._worker = Thread(target=self._work, name="chat", daemon=True)
         self._worker.start()
@@ -136,7 +139,11 @@ class Chat:
     @property
     def from_phone(self) -> bool:
         """Whether what's being answered on this very thread came from your phone."""
-        return current_thread() is self._worker and bool(self.turn) and self.turn.where == "phone"
+        return current_thread() is self._worker and bool(self.turn) and self.turn.where in ("phone", "messages")
+
+    @property
+    def by_message(self) -> bool:
+        return bool(self.turn) and self.turn.where == "messages"
 
     def where_to_ask(self):
         """Questions come up in the chat if that's how you last spoke to Vector. Otherwise it asks out loud on the Mac."""
@@ -147,6 +154,9 @@ class Chat:
         self.send("ask", question)
         if question and self.call:
             self._aloud(question["text"])
+        elif question and self.last == "messages":
+            self.flush()
+            self.text("\n".join(filter(None, [question["text"], question["detail"], "Reply yes or no."])))
         elif question and self.last == "phone":
             self.nudge(question["text"], "I need a yes or no", 300, "ask", lambda: self.asking is question)
 
@@ -174,10 +184,33 @@ class Chat:
                 later.cancel()
 
     def show(self, card: dict) -> None:
-        self.send("card", for_phone(card))
+        if self.by_message:
+            self._unsent += f"\n{cards.in_words(card)}"
+        else:
+            self.send("card", for_phone(card))
+
+    # Vector's own contact in Messages
+    def flush(self) -> None:
+        """Texts what it has said so far, such as "let me check" before it goes and looks."""
+        words, self._unsent = self._unsent.strip(), ""
+        if words:
+            self.text(words)
+
+    def step(self, what: str) -> None:
+        self.send("step", what)
+        if self.by_message:
+            self.flush()
+
+    def _on_it(self, turn: Turn) -> None:
+        if self.turn is turn and not turn.cancel.is_set() and not self.asking and not self.saying.strip():
+            self.text("On it.")
 
     def tell(self, line: str, card: dict | None = None, keep: int = 12 * HOUR) -> bool:
         """News you didn't just ask for, such as a finished job. True if it reached your phone, so the Mac needn't say it."""
+        if self.last == "messages" and time.monotonic() - self.at < 12 * HOUR:
+            if line:
+                self.send("vector", line)
+            return self.text(line) if line else False
         if self.last != "phone" or time.monotonic() - self.at > 12 * HOUR:
             return False
         if card:
@@ -190,7 +223,7 @@ class Chat:
         return bool(self.lines)
 
     # From you
-    def say(self, text: str, where: str = "phone", aloud: bool = False) -> None:
+    def say(self, text: str, where: str = "phone", aloud: bool = False, files: list[str] = ()) -> None:
         text = text.strip()[:4000]
         if not text:
             return
@@ -205,6 +238,8 @@ class Chat:
         if (command := commands.spot(text)) and command.do == "stop":
             self.send("you", text)
             self.stop()
+            if where == "messages":
+                self.text("Okay, stopped.")
             if re.search(r"\b(?:everything|all)\b", text, re.I):
                 self.app.jobs.stop()
             return
@@ -213,7 +248,7 @@ class Chat:
             text = f"{self._unanswered} {text}"
         if aloud:
             self.stop()  # on a call the newest thing you said is what counts. Texts wait their turn
-        turn = Turn(text, where, aloud)
+        turn = Turn(text, where, aloud, files)
         self.send("you_again" if joined else "you", text)
         with self._lock:
             self._turns.append(turn)
@@ -260,9 +295,15 @@ class Chat:
         asked, cloud, at_once = f"[{datetime.now():%-I:%M %p}{SAID.get((turn.where, turn.aloud), '')}] {text}", False, None
         self.saying, self._unanswered = "", text if turn.aloud else ""
         self.send("state", "thinking")
+        if turn.files:
+            app.dropped = (time.monotonic(), turn.files)  # listed with the question, the same as files dropped on the window
         waiting = Timer(max(.1, session.fill_after or 3), self._fill, (turn,))
         waiting.daemon = True
         if turn.aloud:
+            waiting.start()
+        elif turn.where == "messages":
+            waiting = Timer(12, self._on_it, (turn,))
+            waiting.daemon = True
             waiting.start()
         lines = Sentences(quick_start=True)
 
@@ -273,11 +314,12 @@ class Chat:
             elif piece:
                 self._piece(piece)
         try:
-            for card in app.cardsFor(text):
+            for card in app.cardsFor(text) if turn.where != "messages" else ():
                 self._card(turn, card)
             if at_once := session.before(text):
                 whole.append(at_once)
-                out(at_once)
+                if not (at_once == "Here you are." and self._unsent.strip()):  # a text says what's on the card instead
+                    out(at_once)
             else:
                 pick = app.brains.pick(text)
                 try:
@@ -301,6 +343,8 @@ class Chat:
                 self._line(turn, rest)
             said, cut_off = without_cards("".join(whole)), turn.cancel.is_set()
             shown, self.saying = self.saying.strip(), ""
+            if turn.where == "messages":
+                self.flush()
             if not cut_off:
                 self._unanswered = ""
             with self._lock:
@@ -333,13 +377,15 @@ class Chat:
             out(piece)
 
     def _card(self, turn: Turn, card: dict) -> None:
-        if turn.where == "phone":
+        if turn.where in ("phone", "messages"):
             self.show(card)
         else:
             self.app.popSoon(card)
 
     def _piece(self, piece: str) -> None:
         self.saying += piece
+        if self.by_message:
+            self._unsent += piece
         self.send("piece", piece)
 
     def _line(self, turn: Turn, line: str) -> None:

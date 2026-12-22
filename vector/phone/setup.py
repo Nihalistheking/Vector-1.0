@@ -32,7 +32,7 @@ def qr(text: str) -> str:
 class Phone:
     def __init__(self, chat: Chat, folder: Path, show: Callable[[dict], None], awake: Callable[[], bool] = lambda: True, say: Callable[[str], None] = lambda line: None) -> None:
         self.chat, self.door, self._show, self._stay_awake, self._say = chat, Doorkeeper(folder / "phones.json"), show, awake, say
-        self.on = False
+        self.on, self.also = False, lambda: False  # `also` is whether something else needs the server, such as texting
         self.link: dict = {"step": "install", "url": ""}
         self.help, self.busy, self._qr = "", False, ("", "")
         self._server = self._awake = self._watching = None
@@ -63,9 +63,19 @@ class Phone:
         if self.on:
             return
         self.on = True
-        self._server = server.start(self.chat, self.door)
-        self.keep_awake()
+        self.serve()
         self.look()
+
+    def serve(self) -> None:
+        """Your phone's page and Vector's own Messages helper both come in through here."""
+        if not self._server:
+            self._server = server.start(self.chat, self.door)
+        self.keep_awake()
+
+    def unserve(self) -> None:
+        if self._server and not self.on and not self.also():
+            self._server.should_exit, self._server = True, None
+        self.keep_awake()
 
     def look(self) -> None:
         self.link = link.status()
@@ -73,7 +83,7 @@ class Phone:
 
     def keep_awake(self) -> None:
         """While it's plugged in, the Mac doesn't doze off, so your phone can always reach it. The screen still sleeps."""
-        want = self.on and self._stay_awake()
+        want = (self.on or self.also()) and self._stay_awake()
         if want and not self._awake:
             self._awake = subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])
         elif not want and self._awake:
@@ -84,9 +94,7 @@ class Phone:
         """Turns it off, and takes the page away. Your phones stay paired for next time."""
         self.on = False
         self.chat.let_go()
-        if self._server:
-            self._server.should_exit, self._server = True, None
-        self.keep_awake()
+        self.unserve()
         if link.app():
             link.off()
         self.tell()
