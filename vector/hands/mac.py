@@ -12,6 +12,7 @@ from pathlib import Path
 
 import AppKit as A
 import Foundation as F
+import objc
 
 log = logging.getLogger("vector.mac")
 PLACES = ("/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", str(Path.home() / "Applications"))
@@ -134,10 +135,25 @@ def front() -> dict:
 
 _power = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
 _power.IOPSGetTimeRemainingEstimate.restype = ctypes.c_double
+_power.IOPMCopyAssertionsStatus.argtypes, _power.IOPMCopyAssertionsStatus.restype = [ctypes.POINTER(ctypes.c_void_p)], ctypes.c_int
+_core = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+_core.CFRelease.argtypes, _core.CFRelease.restype = [ctypes.c_void_p], None
 
 
 def plugged_in() -> bool:
     return _power.IOPSGetTimeRemainingEstimate() == -2.0  # what macOS says when it isn't running on the battery
+
+
+def screen_held_on() -> bool:
+    """Whether an app is keeping the screen awake, the way a video, a call or a slideshow does."""
+    found = ctypes.c_void_p()
+    if _power.IOPMCopyAssertionsStatus(ctypes.byref(found)) != 0 or not found.value:
+        return False
+    try:
+        held = objc.objc_object(c_void_p=found.value)
+        return any(int(held.get(kind) or 0) for kind in ("PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"))
+    finally:
+        _core.CFRelease(found)
 
 
 # Volume and looks

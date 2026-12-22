@@ -593,12 +593,11 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def youAreAway(self) -> bool:
-        """Five minutes without touching the Mac, plugged in, and nobody talking to Vector."""
+        """Five minutes without touching the Mac, plugged in, and nobody talking to Vector. If a video could be playing, three hours."""
         if self.session.state not in ("idle", "stopped") or not self.brains.brain.ready or self.brains.brain.cloud:
             return False
-        if Q.CGEventSourceSecondsSinceLastEventType(Q.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF) < 300:
-            return False
-        return mac.plugged_in()
+        alone = Q.CGEventSourceSecondsSinceLastEventType(Q.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)
+        return alone > 300 and mac.plugged_in() and (alone > 3 * 3600 or not mac.screen_held_on())
 
     @objc.python_method
     def askLocal(self, messages: list[dict], shape: dict, stop) -> dict | None:

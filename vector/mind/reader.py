@@ -30,6 +30,7 @@ class Reader:
         self._lock = Lock()
         self.now = ""
         self.left: int | None = None
+        self._asked = False  # whether the local brain was used, so it has to get ready for talking again
         with self._open() as db:
             db.execute("create table if not exists done(id text primary key, stamp real, how text, at real)")
             db.execute("create table if not exists made(piece text, note text, fact text)")
@@ -90,7 +91,7 @@ class Reader:
 
     def read_for_a_while(self, most: int = 100_000) -> int:
         """Reads until something says stop. Returns how many pieces it finished."""
-        finished = 0
+        finished, self._asked = 0, False
         for piece in self.waiting()[:most]:
             if not self._may():
                 break
@@ -106,7 +107,8 @@ class Reader:
         if finished:
             self._mind.join_up()
             log.info("Read %d things for your second brain, %s to go", finished, self.left)
-        self._rest()
+        if self._asked:
+            self._rest()
         return finished
 
     def _read(self, piece: Piece) -> str:
@@ -129,6 +131,7 @@ class Reader:
                     stop.set()
                     return
         Thread(target=watch, daemon=True).start()
+        self._asked = True
         try:
             got = take_in(self._mind, lambda messages, shape: self._ask(messages, shape, stop), piece.what, text, piece.source, piece.day if piece.source != "calendar" else "", piece.file, piece.title,
                           "" if piece.own_dates else piece.day, kept)

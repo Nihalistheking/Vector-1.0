@@ -12,11 +12,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..hands import files, safety
+from ..hands.mac import Trouble
 from .mind import UNSORTED
 from .taste import never_named
 
 log = logging.getLogger("vector.mind")
 PAGE = 6_500  # characters the local brain reads at once
+IN_ICLOUD = 0x40000000  # macOS marks a file this way when only its name is on this Mac
 READS = {".pdf", ".docx", ".doc", ".pages", ".rtf", ".odt", ".txt", ".md", ".pptx", ".ipynb"}
 SKIP = {"library", "applications", "node_modules", "venv", ".venv", "env", "build", "dist", "target", "out", "bin", "obj", "pods", "deriveddata", "__pycache__", "vendor", "site-packages", "third_party", "public", "movies", "music", "pictures", "tools", "models"}
 PROJECT = {".git", "package.json", "pyproject.toml", "build.gradle", "settings.gradle", "Cargo.toml", "Podfile", "CMakeLists.txt", "requirements.txt"}
@@ -107,7 +109,14 @@ class MacFiles:
             elif path.suffix.lower() in READS and not BORING.match(path.stem) and safety.file("read", path, home=self._home).what != safety.NEVER:
                 s = e.stat(follow_symlinks=False)
                 if 60 < s.st_size < 60_000_000 or path.suffix.lower() == ".pages":
-                    yield Piece(f"file:{path}", s.st_mtime, f"A {path.suffix[1:].upper()} file called “{path.stem}”, in the folder “{path.parent.name}”", lambda path=path: squeeze(files.read(str(path), 400_000)), file=files.short(path), title=path.stem, seeds=_seeds(path, self._home))
+                    away = bool(getattr(s, "st_flags", 0) & IN_ICLOUD)
+                    yield Piece(f"file:{path}", s.st_mtime, f"A {path.suffix[1:].upper()} file called “{path.stem}”, in the folder “{path.parent.name}”", lambda path=path, away=away: self._words(path, away), file=files.short(path), title=path.stem, seeds=_seeds(path, self._home))
+
+    @staticmethod
+    def _words(path: Path, away: bool) -> str:
+        if away:
+            raise Trouble("It's only in iCloud, and reading it would download it.")
+        return squeeze(files.read(str(path), 400_000))
 
     @staticmethod
     def _project(folder: Path) -> str:

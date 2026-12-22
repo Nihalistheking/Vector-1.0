@@ -1,5 +1,7 @@
 """Reading a pretend Mac for the second brain, with a pretend local brain."""
+import os
 import sqlite3
+import stat
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -144,3 +146,10 @@ def test_people_you_text_are_on_the_map_by_name(tmp_path):
     box = type("B", (), {"stretches": lambda self, days: iter([talk("Priya", "", 1), talk("Priya", "", 9), talk("Someone", "", 2), talk("+1 555", "", 3), talk("Sam", "Lab group", 4)])})(); m = Mind(tmp_path / "b")
     Reader(m, tmp_path / "b", [YourTexts(box)], lambda *a: None, lambda: False).waiting()
     assert m.get("Priya").kind == "person" and (m.get("Priya").made, m.get("Priya").seen) == ("2026-12-01", "2026-12-09") and m.get("Lab group").branch == "People" and m.branches() == {"People": 3} and m.get("Priya").about_from == "texts"
+
+
+def test_files_only_in_icloud_are_on_the_map_but_not_downloaded(home, tmp_path, monkeypatch):
+    from vector.mind import sources
+    monkeypatch.setattr(sources, "IN_ICLOUD", 0xFFFFFFFF); os.chflags(home / "Documents/School/Gatsby essay.txt", stat.UF_NODUMP); opened = []; monkeypatch.setattr(files, "read", lambda p, n=0: opened.append(p) or "x " * 40)
+    m = Mind(tmp_path / "b"); rested = []; r = Reader(m, tmp_path / "b", [MacFiles(home, lambda: False)], lambda *a: {"summary": "", "branch": "", "notes": []}, lambda: True, rest=lambda: rested.append(1)); r.read_for_a_while()
+    assert m.get("Gatsby essay") and not any("Gatsby" in p for p in opened) and rested == [1]; assert r.read_for_a_while() == 0 and rested == [1], "nothing was read, so Qwen4 doesn't need to get ready again"
