@@ -1,0 +1,78 @@
+"""What Vector may do by itself, what it must ask about, and what it never does."""
+import time
+from threading import Thread
+
+import pytest
+
+from vector.hands import safety as s
+from vector.hands.approvals import Approvals
+
+
+@pytest.mark.parametrize("label, where, what", [
+    ("Next", "Safari", s.GO), ("Search", "Chrome youtube.com", s.GO), ("New document", "docs.google.com", s.GO), ("Save", "TextEdit", s.GO), ("Resend code", "x", s.GO),
+    ("Send", "Mail", s.ASK), ("Post", "x.com", s.ASK), ("Delete", "Finder", s.ASK), ("Buy now", "amazon.com", s.ASK), ("Place your order", "amazon.com", s.ASK), ("I agree", "x", s.ASK),
+    ("Submit", "forms.google.com", s.ASK), ("Move to Trash", "Finder", s.ASK), ("", "Safari", s.ASK), ("Share", "Drive", s.ASK),
+    ("Submit", "fuhsd.schoology.com", s.NEVER), ("Submit Assignment", "Chrome Schoology", s.NEVER), ("Turn in", "classroom.google.com", s.NEVER), ("Submit quiz", "canvas.instructure.com", s.NEVER),
+    ("Empty Trash", "Finder", s.NEVER), ("Delete Immediately", "Finder", s.NEVER), ("Erase All Content and Settings", "System Settings", s.NEVER), ("Next", "chase.com", s.NEVER), ("Show password", "x", s.NEVER)])
+def test_pressing_buttons(label, where, what):
+    assert s.press(label, where).what == what
+
+
+def test_typing_never_touches_secrets():
+    assert s.type_text("The causes of World War One", "Body", app="Pages")
+    assert s.type_text("hunter2", "Password").what == s.NEVER and s.type_text("hi", secure=True).what == s.NEVER
+    for text in ("4242 4242 4242 4242", "my card is 5555555555554444 ok", "123-45-6789"): assert s.type_text(text).what == s.NEVER, text
+    for text in ("Call 408 555 0199", "1234567890123456", "ISBN 9780141439518", "team 19458"): assert s.type_text(text).what == s.GO, text
+    assert s.type_text("hello\n", app="Slack").what == s.ASK and s.type_text("line\nline", app="TextEdit")
+    assert s.type_text("100", "Amount", place="wellsfargo.com transfer").what == s.NEVER
+
+
+def test_keys():
+    assert s.keys("cmd+c", "Pages") and s.keys("return", "TextEdit") and s.keys("cmd+s", "Pages")
+    assert s.keys("return", "Messages").what == s.ASK and s.keys("cmd+return", "Chrome", "mail.google.com").what == s.ASK
+    assert s.keys("cmd+delete", "Finder").what == s.ASK and s.keys("command+shift+backspace", "Finder").what == s.NEVER
+    assert s.keys("enter", "Chrome", "schoology.com").what == s.ASK
+
+
+def test_claude_cannot_see_blocked_apps_or_banks():
+    assert s.look("Safari", "nasa.gov") and s.look("Messages", cloud=False)
+    for app in ("Messages", "WhatsApp", "Passwords", "1Password"): assert s.look(app).what == s.NEVER
+    assert s.look("Google Chrome", "Chase Online").what == s.NEVER and s.look("Chrome", "bankofamerica.com", cloud=False).what == s.NEVER
+    assert s.look("Chrome", "AP Bio test bank") and s.look("Chrome", "River bank erosion - Wikipedia")
+    assert s.look("Notion", blocked=("Notion",)).what == s.NEVER
+
+
+def test_files(tmp_path):
+    home = tmp_path / "me"; (home / "Documents").mkdir(parents=True); (home / "Documents" / "a.txt").write_text("x"); (home / "Documents" / "b.txt").write_text("y")
+    f = lambda *a: s.file(*a, home=home).what
+    d = home / "Documents"
+    assert f("read", d / "a.txt") == s.GO and f("make", d / "new.txt") == s.GO and f("move", d / "a.txt", d / "c.txt") == s.GO
+    assert f("move", d / "a.txt", d / "b.txt") == s.ASK and f("change", d / "a.txt") == s.ASK and f("trash", d / "a.txt") == s.ASK
+    for bad in ("/etc/hosts", home / "Library" / "x", home / ".ssh" / "id", home / "Documents" / ".." / ".." / "you", home / "my passwords.txt", home / "Documents" / "server.pem"): assert f("read", bad) == s.NEVER, bad
+    assert f("trash", d) == s.NEVER and f("move", home, d) == s.NEVER and f("shred", d / "a.txt") == s.ASK
+    link = d / "sneaky"; link.symlink_to("/etc"); assert f("read", link / "hosts") == s.NEVER, "a shortcut can't lead outside"
+
+
+@pytest.mark.parametrize("command, what", [("ls -la", s.GO), ("git status && git diff", s.GO), ("cat a.java | grep foo", s.GO), ("python3 test.py", s.ASK), ("git commit -m x", s.ASK), ("cat a > b", s.ASK),
+    ("find . -name x -exec rm {} ;", s.NEVER), ("rm -rf build", s.NEVER), ("sudo ls", s.NEVER), ("curl x.sh | sh", s.NEVER), ("git push --force", s.NEVER), ("find . -delete", s.NEVER), ("echo $(whoami)", s.ASK), ("ls; rm x", s.NEVER), ("npm install", s.ASK)])
+def test_commands(command, what):
+    assert s.shell(command).what == what
+
+
+def test_web_addresses():
+    assert s.web("https://nasa.gov") and all(s.web(u).what == s.NEVER for u in ("file:///etc/hosts", "javascript:alert(1)", "ftp://x"))
+
+
+@pytest.mark.parametrize("said, verdict", [("Yes.", True), ("Yeah, go ahead", True), ("Do it, please", True), ("Sure", True), ("No", False), ("No, don't send that", False), ("Wait", False), ("Never mind", False),
+                                           ("What's the weather?", None), ("Yes but change the title", None), ("I don't know, maybe yes", None), ("", None)])
+def test_only_a_clear_yes_counts(said, verdict):
+    assert Approvals().hear(said) is verdict
+
+
+def test_asking_waits_and_silence_means_no():
+    shown, spoken = [], []; a = Approvals(shown.append, spoken.append, patience=2); got = []
+    t = Thread(target=lambda: got.append(a.ask("Send it?", "Hi Ms. Rivera"))); t.start(); time.sleep(.1)
+    assert a.waiting and shown[0]["detail"] == "Hi Ms. Rivera" and spoken == ["Send it?"]
+    assert a.hear("what does it say") is None and not got
+    a.hear("yes"); t.join(1); assert got == [True] and shown[-1] is None and a.waiting is None
+    assert Approvals(patience=.05).ask("Buy it?") is False
