@@ -123,3 +123,24 @@ def test_you_see_where_it_will_press_first(window, monkeypatch):
     h.do("press", {"number": 1}); assert spots == [{"x": 1, "y": 2, "w": 30, "h": 10, "ask": False}]
     spots.clear(); h.do("press", {"number": 5}); assert spots == [{"x": 1, "y": 2, "w": 30, "h": 10, "ask": True}, None], "asked, you said no, and the mark goes away"
     spots.clear(); h.do("press", {"number": 2}); assert spots == [], "nothing is marked when it's refused"
+
+
+def test_stop_beats_an_action_that_is_already_on_its_way(home):
+    p = home / "Documents" / "a.txt"; h = hands(True)
+    assert "stopped" in h.do("write_file", {"path": str(p), "text": "x"}, True, lambda: True) and p.read_text() == "first" and h.log[-1]["how"] == "stopped"
+
+
+def test_stop_ends_the_coding_helper(monkeypatch):
+    import asyncio
+    from threading import Event, Thread
+    from vector.brain.claude import ClaudeBrain, _Gate
+    c = ClaudeBrain({"label": "Claude"}); started, ended, got = Event(), Event(), []
+    async def code(folder, task):
+        started.set()
+        try: await asyncio.sleep(30)
+        except asyncio.CancelledError: ended.set(); raise
+    monkeypatch.setattr(c, "_code", code); Thread(target=lambda: got.append(c.workshop(Path("."), "x"))).start(); assert started.wait(2)
+    c._run(c._interrupt("medium")).result(2); assert ended.wait(2)
+    end = time.monotonic() + 2
+    while not got and time.monotonic() < end: time.sleep(.01)
+    assert "stopped" in got[0]; gate = _Gate(); assert not gate.shut(); gate.cancel = Event(); assert not gate.shut(); gate.cancel.set(); assert gate.shut(); c.stop()

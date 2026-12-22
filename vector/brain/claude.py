@@ -16,7 +16,9 @@ import subprocess
 import time
 import warnings
 from collections.abc import Iterator
+from concurrent.futures import CancelledError
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Lock, Thread
@@ -40,10 +42,21 @@ STANDBY = ("medium", "medium+")
 END = object()
 
 
+STOPPED = "The user stopped this. Don't carry on with it."
+
+
+class _Gate:
+    """Shuts the moment you stop or interrupt, so nothing that was already on its way still happens."""
+    cancel: Event | None = None
+
+    def shut(self) -> bool:
+        return self.cancel is not None and self.cancel.is_set()
+
+
 class _Line:
     """One open conversation at one effort level."""
-    def __init__(self, client, system: str) -> None:
-        self.client, self.system = client, system
+    def __init__(self, client, system: str, gate: _Gate, tools: int = 0) -> None:
+        self.client, self.system, self.gate, self.tools = client, system, gate, tools
         self.known: set[str] = set()  # what has been said in it, so it's only told what it missed
         self.used = time.monotonic()
         self.busy = asyncio.Lock()
@@ -63,6 +76,9 @@ class ClaudeBrain(Brain):
         self._lines: dict[str, _Line] = {}
         self._lock = Lock()
         self.hands = None                  # what it can do on this Mac (see vector/hands)
+        self.servers: dict = {}            # plug-ins that are servers of their own (see vector/plugins.py)
+        self.tools_changed = 0             # goes up when plug-ins are loaded again, so conversations pick them up
+        self._building: asyncio.Task | None = None
         self.connections = connections.Connections()
         self._connected_at = -1e9
         self._offline_at = -1e9
@@ -171,16 +187,17 @@ class ClaudeBrain(Brain):
     async def _line(self, system: str, effort: str) -> _Line:
         """`effort` can end in "+", which means with your Google and Spotify connections switched on."""
         line = self._lines.get(effort)
-        if line and (line.system != system or len(line.known) > LONGEST) and not line.busy.locked():
+        if line and (line.system != system or line.tools != self.tools_changed or len(line.known) > LONGEST) and not line.busy.locked():
             await self._close(effort)
             line = None
         if line is None:
             from claude_agent_sdk import ClaudeSDKClient
-            client = ClaudeSDKClient(self._options(system, effort))
+            gate = _Gate()
+            client = ClaudeSDKClient(self._options(system, effort, gate))
             await client.connect()
             if effort.endswith("+"):
                 await self._wait_for_connections(client)
-            line = self._lines[effort] = _Line(client, system)
+            line = self._lines[effort] = _Line(client, system, gate, self.tools_changed)
         line.used = time.monotonic()
         return line
 
@@ -192,9 +209,11 @@ class ClaudeBrain(Brain):
                 return
             await asyncio.sleep(.25)
 
-    async def _may(self, name: str, given: dict, context):
-        """Asked by Claude's kit before it uses one of your connections."""
+    async def _may(self, gate: _Gate, name: str, given: dict, context):
+        """Asked by Claude's kit before it uses one of your connections or plug-ins."""
         from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+        if gate.shut():
+            return PermissionResultDeny(message=STOPPED)
         verdict = self.connections.judge(name, given)
         if verdict.what == NEVER:
             return PermissionResultDeny(message=f"Not allowed, because {verdict.why}. Tell the user in a few words, and don't look for another way to do it.")
@@ -203,25 +222,26 @@ class ClaudeBrain(Brain):
             text, detail = self.connections.question(name, given)
             if not self.hands or not await asyncio.to_thread(self.hands.approvals.ask, text, detail):
                 return PermissionResultDeny(message="The user said no. Leave it there, and don't look for another way to do it.")
-        return PermissionResultAllow()
+        return PermissionResultDeny(message=STOPPED) if gate.shut() else PermissionResultAllow()
 
-    def _options(self, system: str, effort: str):
+    def _options(self, system: str, effort: str, gate: _Gate):
         from claude_agent_sdk import ClaudeAgentOptions
         web = ["WebSearch", "WebFetch"]
+        careful = effort.endswith("+") or bool(self.servers)  # then every outside tool goes through _may first
         return ClaudeAgentOptions(
             system_prompt=system, model=self.model, effort=effort.rstrip("+"), tools=web,
-            permission_mode="default" if effort.endswith("+") else "dontAsk", can_use_tool=self._may if effort.endswith("+") else None,
+            permission_mode="default" if careful else "dontAsk", can_use_tool=partial(self._may, gate) if careful else None,
             allowed_tools=web + [f"mcp__mac__{name}" for name in (self.hands.tools if self.hands else ())],
-            mcp_servers={"mac": self._toolbox()} if self.hands else {}, strict_mcp_config=not effort.endswith("+"), setting_sources=[], include_partial_messages=True, cwd=str(FOLDER), max_turns=60,
+            mcp_servers={**self.servers, **({"mac": self._toolbox(gate)} if self.hands else {})}, strict_mcp_config=not effort.endswith("+"), setting_sources=[], include_partial_messages=True, cwd=str(FOLDER), max_turns=60,
             extra_args={"no-session-persistence": None}, env=_blanks(effort.endswith("+")), stderr=lambda text: log.debug("claude: %s", text))
 
-    def _toolbox(self):
+    def _toolbox(self, gate: _Gate):
         """Vector's own tools. Each one goes through the safety check in vector/hands before anything happens."""
         from claude_agent_sdk import create_sdk_mcp_server, tool
 
         def wrap(t):
             async def run(given, name=t.name):
-                result = await asyncio.to_thread(self.hands.do, name, given)
+                result = STOPPED if gate.shut() else await asyncio.to_thread(self.hands.do, name, given, True, gate.shut)
                 if isinstance(result, bytes):
                     return {"content": [{"type": "image", "data": base64.b64encode(result).decode(), "mimeType": "image/jpeg"}]}
                 return {"content": [{"type": "text", "text": result}]}
@@ -262,9 +282,19 @@ class ClaudeBrain(Brain):
     def workshop(self, folder: Path, task: str) -> str:
         """Works on a project and returns a short summary. It asks before the first change and before running anything that isn't just looking."""
         self.start()
-        return self._run(self._build(folder, task)).result(3600)
+        try:
+            return self._run(self._build(folder, task)).result(3600)
+        except CancelledError:
+            return STOPPED
 
     async def _build(self, folder: Path, task: str) -> str:
+        self._building = asyncio.current_task()  # so Stop can end it
+        try:
+            return await self._code(folder, task)
+        finally:
+            self._building = None
+
+    async def _code(self, folder: Path, task: str) -> str:
         from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, PermissionResultAllow, PermissionResultDeny, RateLimitEvent, ResultMessage, TextBlock, ToolUseBlock
         may_change = False
 
@@ -312,7 +342,7 @@ class ClaudeBrain(Brain):
         if connections.NEEDED.search(messages[-1]["content"]) or now - self._connected_at < STAY_CONNECTED:
             effort += "+"
             self._connected_at = now if connections.NEEDED.search(messages[-1]["content"]) else self._connected_at
-        task = self._run(self._talk(messages, effort, out))
+        task = self._run(self._talk(messages, effort, out, cancel))
         finished = False
         try:
             while not cancel.is_set():
@@ -332,16 +362,19 @@ class ClaudeBrain(Brain):
                 self._run(self._interrupt(effort))
 
     async def _interrupt(self, effort: str) -> None:
+        if self._building:
+            self._building.cancel()
         if line := self._lines.get(effort):
             try:
                 await line.client.interrupt()
             except Exception:
                 await self._close(effort)
 
-    async def _talk(self, messages: list[dict], effort: str, out: Queue) -> None:
+    async def _talk(self, messages: list[dict], effort: str, out: Queue, cancel: Event) -> None:
         try:
             line = await self._line(messages[0]["content"], effort)
             async with line.busy:
+                line.gate.cancel = cancel
                 await self._ask(line, messages, effort, out)
         except BrainError as e:
             out.put(e)

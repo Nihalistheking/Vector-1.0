@@ -52,9 +52,11 @@ class Hands:
     def __post_init__(self) -> None:
         self.tools = {t.name: t for t in self._tools()}
 
-    def do(self, name: str, given: dict | None = None, cloud: bool = True) -> str | bytes:
+    def do(self, name: str, given: dict | None = None, cloud: bool = True, stopped: Callable[[], bool] = lambda: False) -> str | bytes:
         """For a brain. Checks, asks if it has to, then acts. Returns what happened in words, or a picture."""
-        how, result = self._act(name, given or {}, cloud)
+        how, result = self._act(name, given or {}, cloud, stopped)
+        if how == "stopped":
+            return "The user stopped this. Don't carry on with it."
         if how == "refused":
             return f"Not allowed, because {result}. Tell the user in a few words, and don't look for another way to do it."
         if how == "you said no":
@@ -66,7 +68,7 @@ class Hands:
         how, result = self._act(name, given, False)
         return {"refused": f"I can't do that, because {result}.", "you said no": "All right, I won't."}.get(how, str(result))
 
-    def _act(self, name: str, given: dict, cloud: bool) -> tuple[str, str | bytes]:
+    def _act(self, name: str, given: dict, cloud: bool, stopped: Callable[[], bool] = lambda: False) -> tuple[str, str | bytes]:
         tool = self.tools[name]
         try:
             verdict = tool.judge(cloud=cloud, **given)
@@ -88,6 +90,9 @@ class Hands:
             if spot:
                 self.point({**spot, "ask": False})
                 time.sleep(self.look_first)
+            if stopped():  # the last moment before anything really happens
+                self._note(name, given, "stopped")
+                return "stopped", ""
             result = tool.run(**given)
             self._note(name, given, "done")
             return "done", result

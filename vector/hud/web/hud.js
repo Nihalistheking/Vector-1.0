@@ -46,7 +46,7 @@ const steps = list => `<ol class="steps">${list.length > 7 ? `<li class="did">${
 
 // ---- panels
 const PANELS = {
-  setup: {title: 'Finish setting up', body: () => off().slice(0, 3).map(p => `<div class="row" style="align-items:center"><span>${esc(p.title)}<br><span class="soft" style="font-size:14px">${esc(p.why)}</span></span><button data-tell="permit" data-value="${esc(p.id)}">Turn on</button></div>`).join('') + '<button class="slight" data-later>Not now</button>'},
+  setup: {title: 'Finish setting up', body: () => { const list = todo(); return list.slice(0, 2).map(p => `<div class="row" style="align-items:center"><span>${esc(p.title)}<br><span class="soft" style="font-size:14px">${esc(p.why)}</span></span><button ${p.toggle ? `data-toggle="${p.toggle}"` : `data-tell="${p.tell}" data-value="${esc(p.value)}"`}>${p.button}</button></div>`).join('') + `<div class="row"><span class="soft" style="font-size:14px">${list.length > 2 ? `${list.length - 2} more after ${list.length > 3 ? 'these' : 'this'}` : ''}</span><button class="slight" style="margin:0" data-later>Not now</button></div>`; }},
   today: {title: 'Today', big: true, empty: 'Your calendar, reminders and timers show up here once they’re connected.', body(d) {
     const t = minute(), list = d.filter(e => !e.all_day && starts(e) > t), next = list[0], all = d.filter(e => e.all_day && !e.day || e.late), extra = all.length ? `<div class="soft">${all.slice(0, 2).map(e => esc(e.what)).join(', ')}${all.length > 2 ? ` and ${all.length - 2} more` : ''}</div>` : '';
     if (!next) return `<p class="soft">Nothing left today, and tomorrow is clear.</p>${extra}`;
@@ -60,6 +60,11 @@ const PANELS = {
   music: {title: 'Music', body: d => `<div class="row"><span>${esc(d.title)}<br><span class="soft">${esc(d.by)}</span></span><span class="eq" style="width:58px">${Array.from({length: 9}, (_, i) => `<i style="animation-duration:${.5 + (i * 37 % 50) / 70}s"></i>`).join('')}</span></div>${bar(d.done)}`},
 };
 const off = () => (live.permissions || []).filter(p => !p.on);
+// What's left to set up: permissions first, then school, then the name
+const todo = () => [...off().map(p => ({title: p.title, why: p.why, button: 'Turn on', tell: 'permit', value: p.id})),
+  ...(live.school_says && live.school_says.studentvue === 'Off' ? [{title: 'StudentVUE', why: 'For your grades, and what you need on the next test.', button: 'Connect', tell: 'connect', value: 'studentvue'}] : []),
+  ...(live.school_says && live.school_says.schoology === 'Off' ? [{title: 'Schoology', why: 'For what’s due.', button: 'Connect', tell: 'connect', value: 'schoology'}] : []),
+  ...(choices.wake ? [] : [{title: '“Hey Vector”', why: 'Talk without holding a key. The mic stays on.', button: 'Turn on', toggle: 'wake'}])];
 const FRAME = '<svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg>';
 const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div>${FRAME}<i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
 const plain = (title, html, cls = 'c12', meta = '') => `<section class="panel ${cls}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><header><h2>${title}</h2><span class="meta">${meta}</span></header><div class="body">${html}</div></section>`;
@@ -74,7 +79,7 @@ function fit() {  // in a short window panels get tighter, then the least import
 function wanted() {
   const has = k => data(k) && (!Array.isArray(data(k)) || data(k).length);
   if (overlay()) return [['today', 'school', 'talks'].filter(k => has(k) && (k !== 'talks' || !has('school'))), ['job', 'messages', 'mac'].filter(has)];
-  return [[...(bridge && booted && off().length && !live.later ? ['setup'] : []), 'today', 'school'], ['job', has('messages') || !has('talks') ? 'messages' : 'talks', 'mac', ...(has('music') ? ['music'] : [])]];
+  return [[...(bridge && booted && todo().length && !live.later ? ['setup'] : []), 'today', 'school'], ['job', has('messages') || !has('talks') ? 'messages' : 'talks', 'mac', ...(has('music') ? ['music'] : [])]];
 }
 function fill(id) {
   const p = $(`#p-${id}`); if (!p) return; const d = PANELS[id].empty || data(id) != null ? data(id) : {}, empty = d == null || Array.isArray(d) && !d.length;
@@ -351,7 +356,7 @@ const HEAR = {
   },
   did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
   school(d) { live.school = d; layout(); fill('school'); if (screen === 'school') redraw('school'); },
-  school_says(d) { live.school_says = d; if (screen === 'school') redraw('school'); },
+  school_says(d) { live.school_says = d; layout(); fill('setup'); if (screen === 'school') redraw('school'); },
   messages(list) { live.messages = list; layout(); fill('messages'); },
   // Drop a file anywhere on the window
   drag(on) { body.classList.toggle('dragging', on); holo.state = on ? 'listening' : live.state; if (on) speak('Drop it here', ''); else if (live.state === 'idle') { live.note = ''; rest(); } },
@@ -371,10 +376,10 @@ const HEAR = {
   progress(part) { ready[part] = true; hints(); top(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },
   caption(text) { if (bridge && text === 'Working it out') step('Working it out'); live.note = text; text === 'Ready' ? rest() : speak(text, undefined, live.secs); live.secs = 0; },
   said(text) { step('Answering out loud'); const t = live.talks.at(-1); if (t) t.say += (t.say ? ' ' : '') + text; fill('talks'); },
-  permissions(list) { live.permissions = list; layout(); if (screen === 'controls') redraw('controls'); },
+  permissions(list) { live.permissions = list; layout(); fill('setup'); if (screen === 'controls') redraw('controls'); },
   today(d) { live.today = d; const had = layout.key; layout(); if (had === layout.key) fill('today'); clockface(); hints(); },
   mac(d) { live.mac = d; fill('mac'); if (!$('#p-mac')) layout(); }, mode(m) { live.mode = m; }, brain(b) { live.brain = b; top(); }, keys(ok) { live.keys = ok; layout(); if (screen === 'controls') redraw('controls'); },
-  choices(c) { const was = choices.sample; choices = {...choices, ...c}; body.classList.toggle('calm', !!choices.calm); top(); if (was !== choices.sample) layout.key = ''; layout(); if (screen === 'controls') redraw('controls'); },
+  choices(c) { const was = choices.sample; choices = {...choices, ...c}; body.classList.toggle('calm', !!choices.calm); top(); if (was !== choices.sample) layout.key = ''; layout(); fill('setup'); if (screen === 'controls') redraw('controls'); },
   alerts(a) { alerts = a; if (screen === 'alerts') redraw('alerts'); }, screen: go,
   alert(a) { if (a.how === 'ignore') return; const c = document.createElement('div'); c.className = 'card'; c.innerHTML = `<section class="panel on"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><div style="padding:13px 16px"><div class="row"><b>${esc(a.who)}</b><span class="soft">${esc(a.app)}</span></div><div>${esc(a.text)}</div></div></section>`; $('#cards').append(c); frame($('.panel', c)); if (live.state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = live.state; }, 1600); } setTimeout(() => c.remove(), 8000); },
   // The panels over your desktop grow out of the orb, and shrink back into it.

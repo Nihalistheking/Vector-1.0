@@ -140,3 +140,8 @@ def test_voice_and_key_choices_are_checked(tmp_path):
     c = Choices(tmp_path / "c.json", SETTINGS)
     assert c.now["voice"] == "bm_george" and c.set("voice", "bf_emma") and c.set("pace", "faster") and c.set("talk", "right_command")
     for key, value in (("voice", "../evil"), ("pace", 3), ("talk", "caps_lock")): assert not c.set(key, value)
+
+
+def test_it_can_say_what_it_does():
+    for said in ("What can you do?", "Vector, help", "What can I ask you?", "How can you help me?"): assert "brief me" in spot(said).reply, said
+    assert spot("Help me with my essay") is None and spot("What can you do with a chemistry degree?") is None

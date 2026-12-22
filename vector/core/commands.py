@@ -12,6 +12,10 @@ _SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "school": "
             "controls": "controls?|settings|options"}
 
 
+WHAT_I_DO = ("I answer questions, and look things up when I'm not sure. I keep your day, with reminders, timers and a briefing. I can open and use your apps, tidy and write files, "
+             "read your email, work on your code, and text people once you say yes. Connect StudentVUE and I'll watch your grades too. Try saying, brief me.")
+
+
 @dataclass(frozen=True)
 class Command:
     do: str                 # panels, open, stop, or something the hands can do
@@ -30,6 +34,8 @@ def spot(text: str) -> Command | None:
     for screen, names in _SCREENS.items():
         if re.fullmatch(rf"(?:show|open|bring up|pull up|go to)(?: me)? {_ALL}(?:{names})(?: screen| page| window)?", said):
             return Command("open", screen, "Here you are.")
+    if re.fullmatch(r"(?:so )?(?:what(?: else)?(?: (?:can|do) you)? do|what are you able to do|what can i (?:say|ask)(?: you)?|how(?: can you)? help(?: me)?|help|show me what you can do)(?: exactly)?", said):
+        return Command("open", "home", WHAT_I_DO)
     if found := _hands(said, text):
         return found
     if said in ("stop", "stop it", "stop everything", "stop talking", "be quiet", "never mind", "nevermind", "cancel", "cancel that"):
