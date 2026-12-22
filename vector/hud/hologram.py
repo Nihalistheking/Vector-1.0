@@ -116,6 +116,9 @@ class Hologram(Hud):
         if topic == "ask":
             self._ask(value)
             return
+        if topic == "target":
+            self._target(value)
+            return
         if topic == "alert":  # shown once, wherever you're looking
             page = self.window_page if self.in_front else self.panels_page if self.panels_open else self.orb_page
             page.hear(topic, value)
@@ -125,6 +128,13 @@ class Hologram(Hud):
         self.panels_page.hear(topic, value)
         if topic != "level" or self.window.isVisible():
             self.window_page.hear(topic, value)
+
+    def _target(self, spot: dict | None) -> None:
+        """Marks what Vector is about to press, on the panels that lie over your screen."""
+        if spot and self.panels_open and self.panels.screen():
+            screen, tallest = self.panels.screen().frame(), A.NSScreen.screens()[0].frame().size.height
+            spot = {**spot, "x": spot["x"] - screen.origin.x, "y": spot["y"] - (tallest - screen.origin.y - screen.size.height)}
+        self.panels_page.hear("target", spot if self.panels_open else None)
 
     def _ask(self, question: dict | None) -> None:
         """A yes-or-no question. The orb's window takes clicks only while one is showing."""

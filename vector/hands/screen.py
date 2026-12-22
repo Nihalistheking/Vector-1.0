@@ -127,6 +127,16 @@ def read(most: int = 9_000, seconds: float = 4, pid: int = 0) -> View:
     return view
 
 
+def where(thing: Thing) -> dict | None:
+    """Where it is on the screen, measured from the top left of the main display."""
+    place, size = _get(thing.element, "AXPosition"), _get(thing.element, "AXSize")
+    if place is None or size is None:
+        return None
+    ok, point = AX.AXValueGetValue(place, AX.kAXValueCGPointType, None)
+    fine, extent = AX.AXValueGetValue(size, AX.kAXValueCGSizeType, None)
+    return {"x": point.x, "y": point.y, "w": extent.width, "h": extent.height} if ok and fine and extent.width > 1 else None
+
+
 def selection(pid: int) -> str:
     """The words you've highlighted in that app, if any."""
     focused = _get(AX.AXUIElementCreateApplication(pid), "AXFocusedUIElement")

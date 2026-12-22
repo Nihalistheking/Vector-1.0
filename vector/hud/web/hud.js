@@ -112,14 +112,14 @@ function pins() { return screen === 'home' ? all('[data-name=home] .panel:not([h
 let strung = '';
 function wires() {
   const {x, y, r} = holo.goal, far = r * 1.98, count = {}, home = screen === 'home' && innerWidth > 980 && r, list = home ? pins().filter(p => p.x) : [], key = list.map(p => p.id).join() + !!home, n = v => v.toFixed(1), svg = $('#wires');
-  if (key !== strung) { strung = key; svg.innerHTML = list.map(() => '<path pathLength="1"/><path class="go" pathLength="1"/><circle r="2.4"/>').join('') + (home ? '<path class="wing"/>' : ''); }
+  if (key !== strung) { strung = key; const aim = $('.aim', svg); svg.innerHTML = list.map(() => '<path pathLength="1"/><path class="go" pathLength="1"/><circle r="2.4"/>').join('') + (home ? '<path class="wing"/>' : ''); if (aim) svg.append(aim); }
   list.forEach((p, k) => {
     const s = p.x < x ? -1 : 1, i = count[s] = (count[s] ?? -1) + 1; let ex, ey, d;
     if (overlay()) { ey = y - 26 + i * 22; ex = x + s * Math.sqrt(far * far - (ey - y) ** 2); d = `M${n(p.x)} ${n(p.y)}H${n(p.x - s * (44 - i * 13))}V${n(ey - 12)}l${-s * 12} 12H${n(ex)}`; }  // down beside the panels, so they never cross the words
     else { const a = Math.max(-1.05, Math.min(1.05, Math.atan2(p.y - y, Math.abs(p.x - x)))); ex = x + s * Math.cos(a) * far; ey = y + Math.sin(a) * far; const run = Math.abs(p.x - ex) - Math.abs(p.y - ey) * .6; d = run < 6 ? '' : `M${n(p.x)} ${n(p.y)}H${n(ex + s * Math.abs(p.y - ey) * .6)}L${n(ex)} ${n(ey)}`; }
     const [a, go, end] = [k * 3, k * 3 + 1, k * 3 + 2].map(j => svg.children[j]); a.setAttribute('d', d); go.setAttribute('d', d); end.setAttribute('cx', ex); end.setAttribute('cy', ey); end.style.display = d ? '' : 'none';
   });
-  if (home) { const from = r * 1.86, to = Math.min(r * 3.3, overlay() ? innerWidth * .3 : innerWidth / 2 - 60); svg.lastChild.setAttribute('d', [-1, 1].map(s => `M${n(x + s * from)} ${n(y)}L${n(x + s * (from + 26))} ${n(y - 2.2)}L${n(x + s * to)} ${n(y)}L${n(x + s * (from + 26))} ${n(y + 2.2)}Z`).join('')); }
+  const wing = $('.wing', svg); if (wing) { const from = r * 1.86, to = Math.min(r * 3.3, overlay() ? innerWidth * .3 : innerWidth / 2 - 60); wing.setAttribute('d', [-1, 1].map(s => `M${n(x + s * from)} ${n(y)}L${n(x + s * (from + 26))} ${n(y - 2.2)}L${n(x + s * to)} ${n(y)}L${n(x + s * (from + 26))} ${n(y + 2.2)}Z`).join('')); }
 }
 // The ring around the sphere is a clock face. It shows where you are now, how long until the next thing, and what comes after.
 function clockface() {
@@ -341,7 +341,14 @@ const HEAR = {
   level(v) { holo.voice = v; },
   heard(text) { if (live.turn) { live.turn.title = text; } live.talks = [...live.talks, {you: text, say: '', at: pretty(minute())}].slice(-60); speak('', text); if (bridge) { layout(); focus(about(text)); } },
   pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); if (live.talks.length) live.talks.at(-1).brain = live.turn.brain; live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
-  step(text) { step(text); },
+  step(text) { step(text); if (overlay() && /^(Looking at your screen|Reading the window)/.test(text) && !still) { const s = document.createElement('div'); s.id = 'scan'; body.append(s); setTimeout(() => s.remove(), 1500); } },
+  // What it's about to press or type in, marked on your screen before it happens
+  target(t) {
+    $('#reticle')?.remove(); $('#wires .aim')?.remove(); if (!t || !overlay()) return; const r = document.createElement('div'), {x, y, r: size} = holo.goal, cx = t.x + t.w / 2, cy = t.y + t.h / 2, a = Math.atan2(cy - y, cx - x), pad = 9;
+    r.id = 'reticle'; if (t.ask) r.className = 'waits'; r.style.cssText = `left:${t.x - pad}px;top:${t.y - pad}px;width:${t.w + pad * 2}px;height:${t.h + pad * 2}px`; body.append(r);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path'); line.setAttribute('class', t.ask ? 'aim waits' : 'aim'); line.setAttribute('pathLength', 1); line.setAttribute('d', `M${x + Math.cos(a) * size * 1.98} ${y + Math.sin(a) * size * 1.98}L${cx - Math.cos(a) * Math.min(t.w, t.h) / 2} ${cy - Math.sin(a) * Math.min(t.w, t.h) / 2}`); $('#wires').append(line); holo.pulse?.();
+    if (!t.ask) setTimeout(() => { r.remove(); line.remove(); }, 1500);
+  },
   did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
   school(d) { live.school = d; layout(); fill('school'); if (screen === 'school') redraw('school'); },
   school_says(d) { live.school_says = d; if (screen === 'school') redraw('school'); },

@@ -26,6 +26,7 @@ class Tool:
     asks: Callable[..., str] = lambda **_: "Shall I go ahead?"
     steps: Callable[..., str] = lambda **_: ""    # what to show on screen while it happens
     optional: tuple[str, ...] = ()
+    where: Callable[..., dict | None] | None = None   # the spot on screen it's about to touch
 
 
 def text(about: str) -> dict:
@@ -42,6 +43,8 @@ class Hands:
     blocked: Callable[[], tuple[str, ...]] = lambda: safety.BLOCKED_APPS
     report: Callable[[str], None] = lambda step: None
     did: Callable[[dict], None] = lambda entry: None
+    point: Callable[[dict | None], None] = lambda spot: None  # shows you where it's about to press or type
+    look_first: float = .5                                    # how long you see that before it happens
     view: screen.View = field(default_factory=screen.View)
     log: list[dict] = field(default_factory=list)
     _undo: list[tuple[str, Callable[[], None]]] = field(default_factory=list)
@@ -70,13 +73,21 @@ class Hands:
             if verdict.what == NEVER:
                 self._note(name, given, "refused")
                 return "refused", verdict.why
+            spot = tool.where(**given) if tool.where else None
             if verdict.what == ASK:
                 self.report("Asking you first")
-                if not self.approvals.ask(tool.asks(**given), f"{verdict.why[:1].upper()}{verdict.why[1:]}."):
+                if spot:
+                    self.point({**spot, "ask": True})
+                yes = self.approvals.ask(tool.asks(**given), f"{verdict.why[:1].upper()}{verdict.why[1:]}.")
+                self.point(None)
+                if not yes:
                     self._note(name, given, "you said no")
                     return "you said no", ""
             if step := tool.steps(**given):
                 self.report(step)
+            if spot:
+                self.point({**spot, "ask": False})
+                time.sleep(self.look_first)
             result = tool.run(**given)
             self._note(name, given, "done")
             return "done", result
@@ -208,9 +219,9 @@ class Hands:
             Tool("see_screen", "See a picture of the screen. Use it only when the words from look_at_window aren't enough, such as for a graph, photo or diagram.", {}, lambda: screen.picture(self.blocked()), self._judge_look, steps=lambda: "Looking at your screen"),
             Tool("selected_text", "Get the words the user has highlighted, or if there are none, what they last copied. Use it when they say this, that, or what I selected.", {}, self._selected, self._judge_look, steps=lambda: "Reading what you selected"),
             Tool("press", "Press a numbered button, link or control from the last look_at_window.", {"number": {"type": "integer"}}, self._press, self._judge_press,
-                 lambda number: f"Shall I press “{self._thing(number).label or 'this button'}” in {self.view.app}?", lambda number: f"Pressing “{self._thing(number).label[:40]}”"),
+                 lambda number: f"Shall I press “{self._thing(number).label or 'this button'}” in {self.view.app}?", lambda number: f"Pressing “{self._thing(number).label[:40]}”", where=lambda number: screen.where(self._thing(number))),
             Tool("type_text", "Type into a numbered text field from the last look_at_window. It never presses Return.", {"number": {"type": "integer"}, "text": text("What to type"), "replace": {"type": "boolean", "description": "Replace what's there instead of adding to it"}},
-                 self._type, self._judge_type, lambda number, text, replace=False: f"Shall I type this in {self.view.app}?", lambda **_: "Typing", ("replace",)),
+                 self._type, self._judge_type, lambda number, text, replace=False: f"Shall I type this in {self.view.app}?", lambda **_: "Typing", ("replace",), lambda number, text, replace=False: screen.where(self._thing(number))),
             Tool("press_keys", "Press a key or shortcut in the app in front, such as return, cmd+s or cmd+shift+n.", {"combo": text("The keys, joined with +")}, self._keys,
                  lambda combo, cloud=True: safety.keys(combo, (v := screen.peek()).app, v.place), lambda combo: f"Shall I press {combo.replace('+', ' ')} in {screen.peek().app}?", lambda combo: f"Pressing {combo}"),
             Tool("find_files", "Search the user's files by name or by the words inside them.", {"words": text("What to look for"), "folder": text("Where to look, such as ~/Documents. Leave out for everywhere")},

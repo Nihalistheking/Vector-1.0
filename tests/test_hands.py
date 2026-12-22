@@ -116,3 +116,10 @@ def test_only_documents_are_opened(home, monkeypatch):
     opened = []; monkeypatch.setattr(files.subprocess, "run", lambda c, **k: opened.append(c[-1])); h = hands(); d = home / "Documents"
     (d / "x.command").write_text("rm"); (d / "tool").write_text("#!/bin/sh"); (d / "tool").chmod(0o755)
     assert "Opened a.txt" in h.do("open_file", {"path": str(d / "a.txt")}) and "program" in h.do("open_file", {"path": str(d / "x.command")}) and "program" in h.do("open_file", {"path": str(d / "tool")}) and len(opened) == 1
+
+
+def test_you_see_where_it_will_press_first(window, monkeypatch):
+    spots = []; monkeypatch.setattr(screen, "where", lambda t: {"x": 1, "y": 2, "w": 30, "h": 10}); h = Hands(Say(False), point=spots.append); h.do("look_at_window")
+    h.do("press", {"number": 1}); assert spots == [{"x": 1, "y": 2, "w": 30, "h": 10, "ask": False}]
+    spots.clear(); h.do("press", {"number": 5}); assert spots == [{"x": 1, "y": 2, "w": 30, "h": 10, "ask": True}, None], "asked, you said no, and the mark goes away"
+    spots.clear(); h.do("press", {"number": 2}); assert spots == [], "nothing is marked when it's refused"
