@@ -14,16 +14,21 @@ import objc
 from PyObjCTools import AppHelper
 
 from .brain.switchboard import Switchboard
-from .core import commands, config, instant, permissions
+from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core.choices import Choices
 from .core.facts import ABOUT_YOUR_DAY, Facts
+from .core.notebook import Notebook
 from .core.mac import MacStats
 from .core.registry import build
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
+from .hands import mac
+from .hands.approvals import Approvals
 from .hands.day import Day, for_screen, in_words
+from .hands.timers import Timers, remaining
+from .hands.toolbox import Hands
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
 from .voice.chimes import Chimes
@@ -55,6 +60,7 @@ class VectorApp(F.NSObject):
         self.hud.start()
         self.hud.hear("choices", self.choices.now)
         self.hud.hear("alerts", self.alerts.rules)
+        self.hud.hear("memory", Notebook(config.ROOT / "data" / "memory.md").facts())
         self.chimes, self.stats = Chimes(), MacStats()
         self.state, self.reading, self.permitted = "loading", None, None
 
@@ -70,6 +76,14 @@ class VectorApp(F.NSObject):
         self.session.facts = Facts()
         self.session.facts.add(ABOUT_YOUR_DAY, "Calendar and reminders", lambda: in_words(self.day.items, datetime.now()))
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
+        self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
+        self.notebook = Notebook(config.ROOT / "data" / "memory.md")
+        self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
+        self.hands = Hands(self.approvals, self.day, self.timers, self.notebook, report=lambda step: self.bus.send("step", step),
+                           did=lambda entry: AppHelper.callAfter(self.hud.hear, "did", entry))
+        self.session.approvals, self.session.notebook = self.approvals, self.notebook
+        if self.brains.cloud:
+            self.brains.cloud.hands = self.hands
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
@@ -164,12 +178,23 @@ class VectorApp(F.NSObject):
                 items = self.day.refresh()
                 if first and items is not None:
                     log.info("Read your week: %d events, %d reminders", *(sum(x["kind"] == k for x in items) for k in ("event", "reminder")))
-                AppHelper.callAfter(self.hud.hear, "today", for_screen(items, datetime.now()))
+                AppHelper.callAfter(self.showDay)
             except Exception:
                 log.exception("Couldn't read your calendar")
             finally:
                 self.dayBusy = False
         Thread(target=go, name="day", daemon=True).start()
+
+    @objc.python_method
+    def showDay(self) -> None:
+        items, timers = self.day.items, self.timers.for_day()
+        if items is not None or timers:
+            items = sorted([*(items or []), *timers], key=lambda x: x["start"])
+        self.hud.hear("today", for_screen(items, datetime.now()))
+
+    @objc.python_method
+    def timerRang(self, name: str) -> None:
+        AppHelper.callAfter(self.notify, "Timer", "Reminders", f"Your {name} is done." if "timer" in name else f"Time for {name}.")
 
     @objc.python_method
     def notify(self, who: str, app: str, text: str) -> None:
@@ -201,6 +226,17 @@ class VectorApp(F.NSObject):
                 self.hud.hear("alerts", self.alerts.rules)
         elif what == "try":
             self.notify(str(value["who"])[:60], str(value["app"])[:30], str(value["text"])[:500])
+        elif what == "answer":
+            self.approvals.answer(bool(value))
+        elif what == "forget" and str(value) in self.notebook.facts():
+            self.notebook.forget(str(value))
+            self.session.reread()
+            self.hud.hear("memory", self.notebook.facts())
+        elif what == "undo":
+            Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
+        elif what == "open_memory":
+            self.notebook.add("") if self.notebook.facts() else None
+            A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "data" / "memory.md")))
         elif what == "open_keys":
             self.openKeySettings_(None)
         elif what == "permit" and value in {p.id for p in permissions.ALL}:
@@ -230,7 +266,55 @@ class VectorApp(F.NSObject):
             AppHelper.callAfter(self.choose, "panels", command.value)
         elif command.do == "open":
             AppHelper.callAfter(self.hud.open, command.value)
+        else:
+            return self.doNow(command, text)
         return command.reply
+
+    @objc.python_method
+    def doNow(self, command, text: str) -> str | None:
+        """Everyday things, done on the spot. None means it isn't one after all, so a brain should answer."""
+        do, value, hands = command.do, command.value, self.hands
+        if do == "launch":
+            if site := mac.SITES.get(value):
+                return hands.now("open_website", url=site)
+            return hands.now("open_app", name=value) if mac.find_app(value) else None
+        if do == "quit_app":
+            return hands.now("quit_app", name=value) if mac.find_app(value) else None
+        if do == "music":
+            return hands.now("music", **value)
+        if do == "volume":
+            return hands.now("set_volume", level=value)
+        if do == "dark_mode":
+            return hands.now("dark_mode", on=value)
+        if do == "undo_last":
+            return hands.now("undo_last")
+        if do == "timer":
+            if not (found := when.length(value)):
+                return None
+            label = self.timers.start(found[0].total_seconds(), command.reply)
+            return f"{label[:1].upper()}{label[1:]}, starting now."
+        if do == "timer_off":
+            return "Timer's off." if self.timers.cancel() else "There's no timer running."
+        if do == "timer_left":
+            going = self.timers.left()
+            return f"{remaining(going[0][1])[:1].upper()}{remaining(going[0][1])[1:]} left." if going else "There's no timer running."
+        if do == "remember":
+            self.notebook.add(value)
+            self.session.reread()
+            return "I'll remember that."
+        if do == "forget":
+            gone = self.notebook.forget(value)
+            self.session.reread()
+            return "Forgotten." if gone else None
+        if do == "remind":
+            now = datetime.now()
+            found = when.find(value, now)
+            if not found or not found[1]:
+                return None  # no clear time, so Claude can work it out
+            at, what = found
+            said = hands.now("add_reminder", what=what[:1].upper() + what[1:], when=at.isoformat())
+            return f"I'll remind you {when.say(at, now)}." if said.startswith("Reminder saved") else said
+        return None
 
     # Permissions and menus.
     @objc.python_method

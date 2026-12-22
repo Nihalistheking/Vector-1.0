@@ -14,7 +14,7 @@ _SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "school": "
 
 @dataclass(frozen=True)
 class Command:
-    do: str                 # panels, open or stop
+    do: str                 # panels, open, stop, or something the hands can do
     value: object = None
     reply: str = ""
 
@@ -30,6 +30,54 @@ def spot(text: str) -> Command | None:
     for screen, names in _SCREENS.items():
         if re.fullmatch(rf"(?:show|open|bring up|pull up|go to)(?: me)? {_ALL}(?:{names})(?: screen| page| window)?", said):
             return Command("open", screen, "Here you are.")
+    if found := _hands(said, text):
+        return found
     if said in ("stop", "stop it", "stop everything", "stop talking", "be quiet", "never mind", "nevermind", "cancel", "cancel that"):
         return Command("stop")
+    return None
+
+
+# Everyday things, done on the spot.
+_MUSIC = [(r"(?:play|resume|unpause|start)(?: some| my| the)?(?: music| songs?| spotify)?", "play"), (r"(?:pause|stop)(?: the| my)? (?:music|song|spotify)|pause(?: it| that)?", "pause"),
+          (r"(?:next|skip)(?: the| this| that)?(?: song| track| one)?", "next"), (r"(?:previous|last)(?: song| track)|go back a (?:song|track)|play that again", "back"),
+          (r"what(?:s| is)? (?:this song|playing|this called|song is this|song is playing)|who sings this|who is this by", "what")]
+_LOUD = [(r"(?:turn (?:it |the volume |the sound |the music )?up|turn up the (?:volume|sound|music)|volume up|louder|raise the volume)", "up"),
+         (r"(?:turn (?:it |the volume |the sound |the music )?down|turn down the (?:volume|sound|music)|volume down|quieter|softer|lower the volume)", "down"),
+         (r"mute(?: it| the sound| my mac)?", "mute"), (r"unmute(?: it| the sound| my mac)?", "unmute")]
+
+
+def _hands(said: str, text: str) -> Command | None:
+    digits = " ".join(_EXTRAS.sub(" ", re.sub(r"[^a-z0-9 ]", " ", text.lower().replace("’", "").replace("'", ""))).split())
+    for pattern, action in _MUSIC:
+        if re.fullmatch(pattern, said):
+            return Command("music", {"action": action})
+    for pattern, change in _LOUD:
+        if re.fullmatch(pattern, said):
+            return Command("volume", change)
+    if m := re.search(r"\bvolume (?:to |at )?(\d{1,3})(?: ?percent)?$", digits):
+        return Command("volume", min(100, int(m[1])))
+    if m := re.fullmatch(r"(?:turn (on|off) (dark|light) mode|turn (dark|light) mode (on|off)|(?:switch to |go )?(dark|light) mode(?: (on|off))?)", said):
+        dark = "dark" in said
+        return Command("dark_mode", dark != ("off" in said.split()))
+    if re.fullmatch(r"(?:undo|undo that|undo it|take that back|put it back)", said):
+        return Command("undo_last")
+    if re.search(r"\btimers?\b", said):
+        if re.fullmatch(r"(?:cancel|stop|clear|turn off|delete)(?: the| my| all)?(?: my| the)? timers?", said):
+            return Command("timer_off")
+        if re.fullmatch(r"(?:how (?:much|long)(?: time)?(?: is| s)?(?: left)?(?: on)?(?: the| my)? timers?(?: left| got left)?|check(?: the| my)? timers?)", said):
+            return Command("timer_left")
+        if m := re.fullmatch(r"(?:set|start|make|give me|put on)?(?: me)?(?: a| an)?(?: new)?(?: (.+?))? ?timer(?: for)?(?: (.+?))?(?: (?:for|called|named) (.+))?", digits):
+            return Command("timer", " ".join(filter(None, (m[1], m[2]))), m[3] or "")
+    if m := re.fullmatch(r"remember(?: that)? (.{4,200})", said) or re.fullmatch(r"(?:make a note|note) that (.{4,200})", said):
+        raw = re.sub(r"(?i)^.*?\b(?:remember(?: that)?|note that)\s+", "", text.strip()).rstrip(".!")
+        return Command("remember", raw)
+    if m := re.fullmatch(r"forget(?: that| about)? (.{3,200})", said):
+        return Command("forget", m[1])
+    if re.match(r"(?:remind me|set a reminder|add a reminder|make a reminder)\b", said):
+        raw = re.sub(r"(?i)^.*?\b(?:remind me|reminder)\b\s*(?:to\b|that\b|about\b|for\b)?\s*", "", text.strip()).rstrip(".!?")
+        return Command("remind", raw)
+    if m := re.fullmatch(r"(?:quit|close|exit|kill) (?:the |my )?((?:[a-z0-9]+ ?){1,3}?)(?: app)?", digits):
+        return Command("quit_app", m[1])
+    if m := re.fullmatch(r"(?:open|launch|start|open up|pull up|bring up|go to|show me|switch to) (?:the |my |up )?((?:[a-z0-9]+ ?){1,3}?)(?: app| website)?", digits):
+        return Command("launch", m[1])
     return None

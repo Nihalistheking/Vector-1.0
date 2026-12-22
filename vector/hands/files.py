@@ -1,0 +1,109 @@
+"""Finding, reading, writing and tidying files in your own folders. Nothing here can delete a file for good."""
+from __future__ import annotations
+
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+import Foundation as F
+import Quartz as Q
+
+from .mac import Trouble
+
+HOME = Path.home()
+TEXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".py", ".java", ".js", ".ts", ".html", ".css", ".c", ".cpp", ".h", ".swift", ".toml", ".yaml", ".yml", ".xml", ".log", ".gradle", ".kt"}
+OFFICE = {".docx", ".doc", ".rtf", ".odt", ".pages"}
+
+
+def full(path: str) -> Path:
+    p = Path(path).expanduser()
+    return p if p.is_absolute() else HOME / p
+
+
+def short(path: Path) -> str:
+    return f"~/{path.relative_to(HOME)}" if path.is_relative_to(HOME) else str(path)
+
+
+def find(words: str, inside: str = "~", most: int = 25) -> str:
+    """Searches names and contents the way Spotlight does."""
+    out = subprocess.run(["/usr/bin/mdfind", "-onlyin", str(full(inside)), words], capture_output=True, text=True, timeout=20).stdout.splitlines()
+    kept = [Path(p) for p in out if not any(part.startswith(".") or part == "Library" for part in Path(p).parts[3:])]
+    kept = sorted((p for p in kept if p.exists()), key=lambda p: p.stat().st_mtime, reverse=True)[:most]
+    return "\n".join(describe(p) for p in kept) or "Nothing found."
+
+
+def describe(p: Path) -> str:
+    s = p.stat()
+    size = "folder" if p.is_dir() else f"{s.st_size / 1e6:.1f} MB" if s.st_size > 1e6 else f"{max(1, s.st_size // 1000)} KB"
+    return f"{short(p)}  ({size}, changed {datetime.fromtimestamp(s.st_mtime):%b %-d, %Y})"
+
+
+def look_in(folder: str, most: int = 200) -> str:
+    p = full(folder)
+    if not p.is_dir():
+        raise Trouble(f"There's no folder at {short(p)}.")
+    items = sorted((x for x in p.iterdir() if not x.name.startswith(".")), key=lambda x: x.stat().st_mtime, reverse=True)
+    more = f"\n…and {len(items) - most} more" if len(items) > most else ""
+    return "\n".join(describe(x) for x in items[:most]) + more or "It's empty."
+
+
+def read(path: str, most: int = 40_000) -> str:
+    p = full(path)
+    if not p.is_file() and not (p.suffix == ".pages" and p.exists()):
+        raise Trouble(f"There's no file at {short(p)}.")
+    kind = p.suffix.lower()
+    if kind == ".pdf":
+        doc = Q.PDFDocument.alloc().initWithURL_(F.NSURL.fileURLWithPath_(str(p)))
+        text = str(doc.string() or "") if doc else ""
+        if not text.strip():
+            raise Trouble("That PDF is only pictures, so I can't read its words yet.")
+    elif kind in OFFICE:
+        text = subprocess.run(["/usr/bin/textutil", "-convert", "txt", "-stdout", str(p)], capture_output=True, text=True, timeout=30).stdout
+    elif kind in TEXT or p.stat().st_size < 200_000:
+        raw = p.read_bytes()[:most * 4]
+        if b"\0" in raw[:4000]:
+            raise Trouble("That isn't a file I can read as words.")
+        text = raw.decode("utf-8", "replace")
+    else:
+        raise Trouble("That isn't a file I can read as words.")
+    return text[:most] + (f"\n…(cut off here; the file has {len(text):,} characters)" if len(text) > most else "")
+
+
+def write(path: str, text: str) -> str:
+    """Makes a file. For a Word document the words are laid out as plain paragraphs."""
+    p = full(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.suffix.lower() == ".docx":
+        subprocess.run(["/usr/bin/textutil", "-convert", "docx", "-stdin", "-output", str(p)], input=text, text=True, check=True, timeout=30)
+    else:
+        p.write_text(text)
+    return f"Saved {short(p)}."
+
+
+def make_folder(path: str) -> str:
+    p = full(path)
+    p.mkdir(parents=True, exist_ok=True)
+    return f"Made {short(p)}."
+
+
+def move(path: str, to: str) -> tuple[str, Path]:
+    """Moves or renames. Returns where it ended up, so it can be undone."""
+    p, target = full(path), full(to)
+    if not p.exists():
+        raise Trouble(f"There's nothing at {short(p)}.")
+    if target.is_dir():
+        target = target / p.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    p.rename(target)
+    return f"Moved {p.name} to {short(target.parent)}." if p.parent != target.parent else f"Renamed it to {target.name}.", target
+
+
+def trash(path: str) -> tuple[str, Path]:
+    """To the Trash, where you can still get it back."""
+    p = full(path)
+    if not p.exists():
+        raise Trouble(f"There's nothing at {short(p)}.")
+    ok, where, error = F.NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(F.NSURL.fileURLWithPath_(str(p)), None, None)
+    if not ok:
+        raise Trouble(f"I couldn't move {p.name} to the Trash.")
+    return f"Moved {p.name} to the Trash.", Path(str(where.path()))

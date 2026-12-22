@@ -74,7 +74,7 @@ def test_claude_never_sees_private_things_or_working_notes():
     s._remember("[4 PM] read my texts", "Mom says dinner at seven.", False, private=True)
     s._remember("[4:01 PM] 3 squared?", "<work>3x3</work>Nine.", False)
     b = board(); cloud, local = str(s._messages("why?", b.cloud)), str(s._messages("why?", b.brains["local"]))
-    assert "dinner" not in cloud and "texts" not in cloud and "<work>" not in cloud and "Nine." in cloud
+    assert "dinner" not in cloud and "read my texts" not in cloud and "<work>" not in cloud and "Nine." in cloud
     assert "dinner at seven" in local and "3x3" in local
 
 

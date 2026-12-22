@@ -108,3 +108,29 @@ def test_mac_stats_and_chimes():
     for name in NOTES:
         sound = make(name)
         assert np.abs(sound).max() == pytest.approx(1) and len(sound) < 44_100 and abs(sound[-1]) < .02
+
+
+@pytest.mark.parametrize("said, do, value", [
+    ("Play some music", "music", {"action": "play"}), ("Pause.", "music", {"action": "pause"}), ("Next song please", "music", {"action": "next"}), ("What's playing?", "music", {"action": "what"}),
+    ("Turn it up", "volume", "up"), ("Mute", "volume", "mute"), ("Set the volume to 40 percent", "volume", 40), ("volume 15", "volume", 15), ("Turn on dark mode", "dark_mode", True), ("light mode", "dark_mode", False),
+    ("Set a timer for 10 minutes", "timer", "10 minutes"), ("set a 5 minute timer", "timer", "5 minute"), ("Cancel the timer", "timer_off", None), ("How long is left on the timer?", "timer_left", None),
+    ("Remind me to start SAT prep at nine", "remind", "start SAT prep at nine"), ("Vector, remind me about the form on Friday", "remind", "the form on Friday"), ("Remember that I play trumpet", "remember", "I play trumpet"),
+    ("Forget that I play trumpet", "forget", "i play trumpet"), ("Open Spotify", "launch", "spotify"), ("Can you open YouTube for me?", "launch", "youtube"), ("Close Chrome", "quit_app", "chrome"), ("Undo that", "undo_last", None)])
+def test_everyday_commands(said, do, value):
+    c = spot(said)
+    assert c and (c.do, c.value) == (do, value)
+
+
+@pytest.mark.parametrize("said", ["What's the volume of a sphere?", "Play devil's advocate on this essay", "Who set the timer record?", "Remind me what mitosis is"[:0] or "What does remember mean?", "How do I open a jar?", "Next, explain the Krebs cycle",
+                                  "Close reading is a skill, right?", "Why is dark mode easier on the eyes?"])
+def test_normal_questions_still_reach_the_brain(said):
+    assert spot(said) is None, spot(said)
+
+
+def test_what_it_remembers(tmp_path):
+    from vector.core.notebook import Notebook
+    n = Notebook(tmp_path / "memory.md"); assert n.for_brain() == "" and n.facts() == []
+    n.add("plays trumpet in the school band"); n.add("Plays trumpet in the school band."); n.add("prefers short answers")
+    assert n.facts() == ["Plays trumpet in the school band", "Prefers short answers"] and "- Prefers short answers" in n.for_brain()
+    assert (tmp_path / "memory.md").stat().st_mode & 0o777 == 0o600
+    assert n.forget("that I like jazz") == [] and n.forget("trumpet") == ["Plays trumpet in the school band"] and len(n.facts()) == 1

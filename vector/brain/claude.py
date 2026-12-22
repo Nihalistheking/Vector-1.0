@@ -6,6 +6,7 @@ tools listed here, and it never sees your Claude Code settings, your files, or a
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -53,7 +54,7 @@ class ClaudeBrain(Brain):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._lines: dict[str, _Line] = {}
         self._lock = Lock()
-        self.tools: dict = {}              # Vector's own tools, by name (see vector/hands)
+        self.hands = None                  # what it can do on this Mac (see vector/hands)
         self.on_limits = lambda limits: None
 
     # Whether it can be used.
@@ -160,9 +161,23 @@ class ClaudeBrain(Brain):
         from claude_agent_sdk import ClaudeAgentOptions
         web = ["WebSearch", "WebFetch"]
         return ClaudeAgentOptions(
-            system_prompt=system, model=self.model, effort=effort, tools=web, allowed_tools=web, permission_mode="dontAsk",
-            strict_mcp_config=True, setting_sources=[], include_partial_messages=True, cwd=str(FOLDER), max_turns=24,
+            system_prompt=system, model=self.model, effort=effort, tools=web, permission_mode="dontAsk",
+            allowed_tools=web + [f"mcp__mac__{name}" for name in (self.hands.tools if self.hands else ())],
+            mcp_servers={"mac": self._toolbox()} if self.hands else {}, strict_mcp_config=True, setting_sources=[], include_partial_messages=True, cwd=str(FOLDER), max_turns=60,
             extra_args={"no-session-persistence": None}, env=_blanks(), stderr=lambda text: log.debug("claude: %s", text))
+
+    def _toolbox(self):
+        """Vector's own tools. Each one goes through the safety check in vector/hands before anything happens."""
+        from claude_agent_sdk import create_sdk_mcp_server, tool
+
+        def wrap(t):
+            async def run(given, name=t.name):
+                result = await asyncio.to_thread(self.hands.do, name, given)
+                if isinstance(result, bytes):
+                    return {"content": [{"type": "image", "data": base64.b64encode(result).decode(), "mimeType": "image/jpeg"}]}
+                return {"content": [{"type": "text", "text": result}]}
+            return tool(t.name, t.about, {"type": "object", "properties": t.needs, "required": [k for k in t.needs if k not in t.optional]})(run)
+        return create_sdk_mcp_server("mac", tools=[wrap(t) for t in self.hands.tools.values()])
 
     # Answering.
     def reply(self, messages: list[dict], cancel: Event, effort: str | None = None) -> Iterator[str]:
@@ -224,7 +239,7 @@ class ClaudeBrain(Brain):
                     out.put("\n")  # it stopped to use a tool, so this is a new sentence
             elif isinstance(m, AssistantMessage):
                 for block in m.content:
-                    if isinstance(block, ToolUseBlock):
+                    if isinstance(block, ToolUseBlock) and not block.name.startswith("mcp__mac__"):  # those report themselves
                         self.report(describe(block.name, block.input))
             elif isinstance(m, RateLimitEvent):
                 self._note_limits(m.rate_limit_info.raw)
