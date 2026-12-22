@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from ..core.when import with_dates
 from ..hands import files, safety
 from ..hands.mac import Trouble
 from .mind import UNSORTED
@@ -204,7 +205,7 @@ class YourTalks:
         self._folder.mkdir(parents=True, exist_ok=True)
         page = self._folder / f"{datetime.now():%Y-%m-%d}.txt"
         with open(os.open(page, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
-            f.write(f"Me: {you}\nVector: {vector[:600]}\n\n")
+            f.write(f"Me: {with_dates(you, datetime.now())}\nVector: {vector[:600]}\n\n")
 
     def pieces(self) -> Iterator[Piece]:
         for page in sorted(self._folder.glob("*.txt"), reverse=True) if self._folder.is_dir() else []:

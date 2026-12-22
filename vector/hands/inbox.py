@@ -11,6 +11,8 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from ..core.when import with_dates
+
 log = logging.getLogger("vector.inbox")
 APPLE_EPOCH = 978_307_200  # Apple counts from 2001
 MESSAGES = Path.home() / "Library/Messages/chat.db"
@@ -87,7 +89,7 @@ class Messages:
             if at.date() != day:
                 day = at.date()
                 out.append(f"[{at:%A, %B} {at.day}, {at.year}]")
-            out.append(f"{'Me' if me else self.name_for(handle or '') or named}: {words[:400]}")
+            out.append(f"{'Me' if me else self.name_for(handle or '') or named}: {with_dates(words[:400], at)}")
         return out
 
     def recent(self, most: int = 3) -> list[dict]:

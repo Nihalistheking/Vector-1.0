@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..core.choices import read_file, save_file
+from ..core.when import with_dates
 from ..hands import files
 from .sources import BORING, PLAIN_FOLDERS, READS, Piece, _place, hash_text, squeeze
 from .taste import never, never_named
@@ -115,7 +116,7 @@ class Takeout:
             if when < since or len(words.split()) < 6 or never(f"{m['Subject']} {words}"):
                 continue
             to = ", ".join(re.sub(r"\s*<[^>]*>", "", str(m["To"] or "")).replace('"', "").split(",")[:3])
-            months[f"{when:%Y-%m}"].append((when, f"To {to}, {when:%B %-d, %Y}, “{str(m['Subject'] or '')[:90]}”:\n{words[:1300]}"))
+            months[f"{when:%Y-%m}"].append((when, f"To {to}, {when:%B %-d, %Y}, “{str(m['Subject'] or '')[:90]}”:\n{with_dates(words[:1300], when)}"))
             n += 1
         for month, letters in months.items():
             letters.sort(key=lambda x: x[0])

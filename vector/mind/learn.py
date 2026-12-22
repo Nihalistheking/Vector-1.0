@@ -30,7 +30,7 @@ branch: the part of their life it belongs to. Use one from the list if any fits.
 notes: only what's worth keeping, and often that's none or one.
 - name: one person, class, project, topic, place or plan, named the way they'd say it. Reuse a name from the list when it's the same thing. What you say about yourself, such as a choice, a goal or something you like, goes in the note named “You”.
 - about: one plain sentence, or empty.
-- facts: short sentences that make sense on their own a year later, with names. Turn “Friday”, “tomorrow” or “next week” into the real date, counting from the day it was written, or leave the day out if you can't tell. Say only what's really there. Never guess.
+- facts: short sentences that make sense on their own a year later, with names. Turn “Friday”, “tomorrow” or “next week” into the real date, counting from the day it was written, or leave the day out if you can't tell. A date in (round brackets) after a day was worked out for you, so use it. Say only what's really there. Never guess.
 - links: names of other notes it connects to.
 
 {RULE}

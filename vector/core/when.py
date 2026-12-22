@@ -97,3 +97,20 @@ def say(when: datetime, now: datetime) -> str:
     clock = f"{when:%-I:%M %p}".replace(":00", "")
     days = (when.date() - now.date()).days
     return f"at {clock}" if days == 0 else f"tomorrow at {clock}" if days == 1 else f"on {when:%A} at {clock}" if days < 7 else f"on {when:%B %-d} at {clock}"
+
+
+_SAID_DAY = re.compile(rf"\b((?:last|this past)\s+)?({'|'.join(_DAYS)})\b(?!\s*\()|\b(tomorrow|tmrw|tmr|tmw|2mrw)\b", re.I)
+
+
+def with_dates(words: str, said: datetime) -> str:
+    """Puts the real date after a day someone mentions, so “tuesday at 4” still means something in a year: “tuesday (Dec 22) at 4”."""
+    def date(m: re.Match) -> str:
+        if m[3]:
+            day = said + timedelta(days=1)
+        else:
+            ahead = (_DAYS[m[2].lower()] - said.weekday()) % 7
+            if ahead == 0 and not m[1]:
+                return m[0]  # today, or a week from now? There's no telling
+            day = said + timedelta(days=ahead - 7 if m[1] else ahead)
+        return f"{m[0]} ({day:%b} {day.day})"
+    return _SAID_DAY.sub(date, words)

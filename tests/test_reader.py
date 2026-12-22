@@ -178,3 +178,10 @@ def test_people_you_know_are_read_before_groups_and_strangers(tmp_path):
     talk = lambda who, group, n: (who, group, n, datetime(2026, 12, n), lambda: ["Me: hi"])
     box = type("B", (), {"stretches": lambda self, days: iter([talk("Sam", "Lab group", 20), talk("Priya", "", 1), talk("Someone", "", 9), talk("Eli", "", 5)])})()
     assert [p.stamp for p in Reader(Mind(tmp_path / "b"), tmp_path / "b", [YourTexts(box)], lambda *a: None, lambda: False).waiting()] == [datetime(2026, 12, n).timestamp() for n in (5, 1, 20, 9)]
+
+
+def test_days_people_mention_get_their_real_date():
+    from vector.core.when import with_dates
+    thursday = datetime(2026, 12, 17, 20)
+    for said, means in (("let's do tuesday at 4", "let's do tuesday (Dec 22) at 4"), ("i'll bring it tmrw", "i'll bring it tmrw (Dec 18)"), ("Tomorrow or Saturday?", "Tomorrow (Dec 18) or Saturday (Dec 19)?"), ("that was last monday", "that was last monday (Dec 14)"), ("see you thursday", "see you thursday"), ("on friday (Dec 18) then", "on friday (Dec 18) then"), ("my sundays are free", "my sundays are free"), ("no days here", "no days here")):
+        assert with_dates(said, thursday) == means, with_dates(said, thursday)
