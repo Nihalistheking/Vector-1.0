@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import signal
+import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from threading import Thread
@@ -18,15 +19,17 @@ from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core.choices import Choices
-from .core.facts import ABOUT_YOUR_DAY, Facts
+from .core.facts import ABOUT_THE_BRIEFING, ABOUT_YOUR_DAY, HOW_TO_BRIEF, Facts
 from .core.notebook import Notebook
 from .core.mac import MacStats
 from .core.registry import build
+from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
 from .hands import mac
 from .hands.approvals import Approvals
 from .hands.day import Day, for_screen, in_words
+from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_for_screen
 from .hands.timers import Timers, remaining
 from .hands.toolbox import Hands
 from .keys.hotkeys import Hotkeys
@@ -75,12 +78,17 @@ class VectorApp(F.NSObject):
         self.session.before = self.answerAtOnce
         self.session.facts = Facts()
         self.session.facts.add(ABOUT_YOUR_DAY, "Calendar and reminders", lambda: in_words(self.day.items, datetime.now()))
+        self.session.facts.add(ABOUT_THE_BRIEFING, "How to give the briefing", lambda: HOW_TO_BRIEF)
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
         self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
         self.notebook = Notebook(config.ROOT / "data" / "memory.md")
         self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
         self.hands = Hands(self.approvals, self.day, self.timers, self.notebook, report=lambda step: self.bus.send("step", step),
                            did=lambda entry: AppHelper.callAfter(self.hud.hear, "did", entry))
+        self.routines, self.reminded = Routines(config.ROOT / "data" / "routines.json"), set()
+        self.hud.hear("routines", self.routines.all)
+        names = Names()
+        self.inbox = Inbox([Messages(name_for=names), WhatsApp()], lambda x: AppHelper.callAfter(self.notify, x["who"], x["app"], x["text"]))
         self.session.approvals, self.session.notebook = self.approvals, self.notebook
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
@@ -98,6 +106,8 @@ class VectorApp(F.NSObject):
         every(2.5, self.readStats)
         every(6, lambda _: self.hud.showing and self.showPermissions())
         self.showPermissions()
+        every(15, lambda _: self.keepTime())
+        Thread(target=self.watchTexts, name="texts", daemon=True).start()
         every(60, lambda _: self.readDay())
         self.readDay()
         every(0.5, lambda _: None)  # lets Control-C work
@@ -193,6 +203,34 @@ class VectorApp(F.NSObject):
         self.hud.hear("today", for_screen(items, datetime.now()))
 
     @objc.python_method
+    def watchTexts(self) -> None:
+        """New texts, on this Mac only. The log never holds who or what."""
+        shown = before = None
+        while True:
+            self.inbox.look()
+            if self.inbox.allowed != before:
+                before = dict(self.inbox.allowed)
+                log.info("Texts I can read: %s", ", ".join(a for a, ok in before.items() if ok) or "none until Full Disk Access is on")
+            texts = texts_for_screen(self.inbox.recent(), datetime.now())
+            if texts != shown:
+                shown = texts
+                AppHelper.callAfter(self.hud.hear, "messages", texts)
+            time.sleep(4 if any(before.values()) else 20)
+
+    @objc.python_method
+    def keepTime(self) -> None:
+        """Reminders that are due, and routines."""
+        now = datetime.now()
+        for x in self.day.items or []:
+            mark = (x["what"], x["start"])
+            if x["kind"] == "reminder" and not x["all_day"] and 0 <= (now - x["start"]).total_seconds() < 180 and mark not in self.reminded:
+                self.reminded.add(mark)
+                self.notify("Reminder", "Reminders", x["what"])
+        for r in self.routines.due(now):
+            log.info("Running a routine")
+            self.session.ask(r["what"])
+
+    @objc.python_method
     def timerRang(self, name: str) -> None:
         AppHelper.callAfter(self.notify, "Timer", "Reminders", f"Your {name} is done." if "timer" in name else f"Time for {name}.")
 
@@ -232,6 +270,15 @@ class VectorApp(F.NSObject):
             self.notebook.forget(str(value))
             self.session.reread()
             self.hud.hear("memory", self.notebook.facts())
+        elif what == "routine":
+            r = understand(str(value)[:300])
+            if r and self.routines.add(r):
+                self.hud.hear("routines", self.routines.all)
+            else:
+                self.hud.hear("caption", "Try it like this: every weekday at 7, give me my briefing.")
+        elif what == "drop_routine":
+            self.routines.remove(str(value))
+            self.hud.hear("routines", self.routines.all)
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -306,6 +353,12 @@ class VectorApp(F.NSObject):
             gone = self.notebook.forget(value)
             self.session.reread()
             return "Forgotten." if gone else None
+        if do == "routine":
+            r = understand(value)
+            if not r or not self.routines.add(r):
+                return None
+            AppHelper.callAfter(self.hud.hear, "routines", self.routines.all)
+            return f"Done. {routine_in_words(r)[:1].upper()}{routine_in_words(r)[1:]}."
         if do == "remind":
             now = datetime.now()
             found = when.find(value, now)

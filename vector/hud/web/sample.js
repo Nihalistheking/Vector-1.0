@@ -22,6 +22,7 @@ const SAMPLE = {
   messages: [{who: 'Mom', text: 'Dinner at 7?', at: '4:02'}, {who: 'Alex', text: 'did you finish the lab', at: '3:48'}, {who: 'Ms. Rivera', text: 'Lab makeup time', at: '2:40'}],
   mac: {memory: 84, cpu: 23, gpu: 61, battery: 82},
   music: {title: 'Focus playlist', by: 'Playing in Spotify', done: 38},
+  routines: [{id: 'a', what: 'Give me my daily briefing', at: '07:00', days: [1, 2, 3, 4, 5]}, {id: 'b', what: 'Clean up my Downloads', at: '16:00', days: [5]}],
   talks: [{you: 'What’s the capital of Peru?', say: 'Lima.', at: '3:50 PM', brain: 'Qwen4 35B, on this Mac'}, {you: 'Set a timer for ten minutes', say: '10 minute timer, starting now.', at: '3:51 PM', brain: 'Vector itself, on this Mac'}, {you: 'What do I need on my chem test to get an A?', say: 'You need a ninety-eight. To keep your B, a thirty-eight is enough.', at: '4:02 PM', brain: 'Claude Opus 5.6, high'}],
   did: [{at: '3:49 PM', what: 'open_app', how: 'done', with: {name: 'Spotify'}}, {at: '3:55 PM', what: 'press', how: 'refused', with: {number: 'Submit, in Schoology'}}, {at: '3:58 PM', what: 'move_file', how: 'done', with: {path: 'Lab notes.pdf', to: 'Chemistry'}}],
   memory: ['Plays trumpet in the school band', 'Prefers short answers', 'Robotics is on Mondays and Thursdays'],

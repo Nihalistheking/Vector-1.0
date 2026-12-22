@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 
 _DAY = re.compile(r"\b(today|tonight|tomorrow|this (?:week|weekend|morning|afternoon|evening)|next (?:week|\w+day)|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
-                  r"calendar|schedule|agenda|plans?|busy|free|remind(?:er)?s?|events?|appointments?|what s next|up next|coming up|have (?:left|going)|day look)\b", re.I)
+                  r"calendar|schedule|agenda|plans?|busy|free|remind(?:er)?s?|events?|appointments?|what s next|up next|coming up|have (?:left|going)|day look|brief(?:ing)?|catch me up)\b", re.I)
 
 
 class Facts:
@@ -22,3 +22,6 @@ class Facts:
 
 
 ABOUT_YOUR_DAY = _DAY
+ABOUT_THE_BRIEFING = re.compile(r"\b(?:briefing|brief me|catch me up)\b", re.I)
+HOW_TO_BRIEF = ("Speak for about thirty seconds. Say what's next and when, then anything overdue or due soon, then only the emails from the last day that need them to do something. "
+                "Say so if a day is clear. Finish with one useful suggestion. Leave out anything you couldn't check.")

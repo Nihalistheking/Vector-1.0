@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import time
+import warnings
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -27,11 +28,13 @@ from ..hands.safety import ASK, NEVER
 from .base import Brain, BrainError
 
 log = logging.getLogger("vector.claude")
+warnings.filterwarnings("ignore", message=".*can_use_tool.*")  # the tools it skips are Vector's own, which have their own check
 FOLDER = ROOT / "data" / "claude"   # an empty place to work, so it doesn't pick up instructions from any project
 LIMITS = ROOT / "data" / "limits.json"
 IDLE_SECONDS = 15 * 60
 STAY_CONNECTED = 4 * 60               # after using Gmail or Google, follow-ups can still reach it
 LONGEST = 40                         # messages before a conversation starts fresh with a recap
+STANDBY = ("medium", "medium+")
 END = object()
 
 
@@ -109,7 +112,8 @@ class ClaudeBrain(Brain):
         if self.signed_in is None:
             self.check_sign_in()
         if not self.unavailable_reason():
-            self._run(self._line(messages[0]["content"], "medium")).result(30)
+            for effort in STANDBY:  # opening one costs nothing until it's used
+                self._run(self._line(messages[0]["content"], effort)).result(30)
 
     def stop(self) -> None:
         with self._lock:
@@ -135,7 +139,7 @@ class ClaudeBrain(Brain):
         while True:
             await asyncio.sleep(60)
             for effort, line in list(self._lines.items()):
-                if time.monotonic() - line.used > IDLE_SECONDS and not line.busy.locked():
+                if effort not in STANDBY and time.monotonic() - line.used > IDLE_SECONDS and not line.busy.locked():
                     await self._close(effort)
 
     async def _close(self, effort: str) -> None:
@@ -167,9 +171,9 @@ class ClaudeBrain(Brain):
 
     @staticmethod
     async def _wait_for_connections(client) -> None:
-        for _ in range(30):
-            status = await client.get_mcp_status()
-            if all(s["status"] != "pending" for s in status["mcpServers"]):
+        for _ in range(32):  # they show up a moment after the conversation opens
+            servers = [s for s in (await client.get_mcp_status())["mcpServers"] if s["name"].startswith("claude.ai")]
+            if servers and all(s["status"] != "pending" for s in servers):
                 return
             await asyncio.sleep(.25)
 

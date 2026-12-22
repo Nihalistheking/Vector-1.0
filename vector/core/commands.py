@@ -73,6 +73,8 @@ def _hands(said: str, text: str) -> Command | None:
         return Command("remember", raw)
     if m := re.fullmatch(r"forget(?: that| about)? (.{3,200})", said):
         return Command("forget", m[1])
+    if re.search(r"\bevery\b", said):
+        return Command("routine", text)
     if re.match(r"(?:remind me|set a reminder|add a reminder|make a reminder)\b", said):
         raw = re.sub(r"(?i)^.*?\b(?:remind me|reminder)\b\s*(?:to\b|that\b|about\b|for\b)?\s*", "", text.strip()).rstrip(".!?")
         return Command("remind", raw)
