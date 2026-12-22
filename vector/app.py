@@ -19,7 +19,7 @@ from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core.choices import Choices
-from .core.facts import ABOUT_THE_BRIEFING, ABOUT_YOUR_DAY, HOW_TO_BRIEF, Facts
+from .core.facts import ABOUT_SCHOOL, ABOUT_THE_BRIEFING, ABOUT_YOUR_DAY, HOW_TO_BRIEF, Facts
 from .core.notebook import Notebook
 from .core.mac import MacStats
 from .core.registry import build
@@ -27,12 +27,13 @@ from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
 from .ears.wake import Wake
-from .hands import mac
+from .hands import keychain, mac, school
 from .hands.approvals import Approvals
 from .hands.day import Day, for_screen, in_words
 from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_for_screen
 from .hands.timers import Timers, remaining
 from .hands.toolbox import Hands
+from .hud import login
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
 from .voice.chimes import Chimes
@@ -84,6 +85,8 @@ class VectorApp(F.NSObject):
         self.session.facts.add(ABOUT_YOUR_DAY, "Calendar and reminders", lambda: in_words(self.day.items, datetime.now()))
         self.session.facts.add(ABOUT_THE_BRIEFING, "How to give the briefing", lambda: HOW_TO_BRIEF)
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
+        self.courses, self.assignments, self.schoolBusy, self.schoolSays = None, None, False, {}
+        self.session.facts.add(ABOUT_SCHOOL, "School", lambda: school.in_words(self.courses or [], self.assignments or [], datetime.now().date()))
         self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
         self.notebook = Notebook(config.DATA / "memory.md")
         self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
@@ -113,6 +116,8 @@ class VectorApp(F.NSObject):
         self.showPermissions()
         every(15, lambda _: self.keepTime())
         Thread(target=self.watchTexts, name="texts", daemon=True).start()
+        every(1800, lambda _: self.readSchool())
+        self.readSchool()
         every(60, lambda _: self.readDay())
         self.readDay()
         every(0.5, lambda _: None)  # lets Control-C work
@@ -212,6 +217,61 @@ class VectorApp(F.NSObject):
         Thread(target=go, name="day", daemon=True).start()
 
     @objc.python_method
+    def connectSchool(self, which: str) -> None:
+        """You type the login into a Mac box, and it goes straight to your Keychain."""
+        if which == "studentvue":
+            typed = login.ask("Connect StudentVUE", "Use the web address you open StudentVUE with. Your login is kept in your Mac's Keychain. No AI ever sees it, and Vector can only read.",
+                              [("address", "Web address", False), ("user", "Username", False), ("password", "Password", True)])
+        else:
+            typed = login.ask("Connect Schoology", "In Schoology, open Calendar, press the iCal button at the bottom, turn on sharing and copy the private link. Vector uses it to read due dates, and nothing else.",
+                              [("link", "Private calendar link", True)])
+        if not typed:
+            return
+        try:
+            if "address" in typed:
+                typed["address"] = school.tidy_address(typed["address"])
+        except school.SchoolTrouble as e:
+            self.hud.hear("caption", str(e))
+            return
+        if keychain.save(which, typed):
+            self.readSchool()
+
+    @objc.python_method
+    def readSchool(self) -> None:
+        if self.schoolBusy:
+            return
+        self.schoolBusy = True
+
+        def go() -> None:
+            today = datetime.now().date()
+            for which in ("studentvue", "schoology"):
+                saved = keychain.load(which)
+                if not saved or saved.get("stopped"):
+                    self.schoolSays[which] = "Off" if not saved else saved["stopped"]
+                    continue
+                try:
+                    if which == "studentvue":
+                        self.courses = school.StudentVue(saved["address"], saved["user"], saved["password"]).courses()
+                        log.info("Read your grades: %d classes", len(self.courses))
+                    else:
+                        self.assignments = school.fetch_calendar(saved["link"], today)
+                        log.info("Read your due dates: %d things", len(self.assignments))
+                    self.schoolSays[which] = "On"
+                except school.WrongLogin as e:
+                    keychain.save(which, {**saved, "stopped": str(e)})
+                    self.schoolSays[which] = str(e)
+                except school.SchoolTrouble as e:
+                    self.schoolSays[which] = str(e)
+                except Exception:
+                    log.exception("Couldn't read %s", which)
+                    self.schoolSays[which] = "Something went wrong there. I'll try again later."
+            self.schoolBusy = False
+            found = school.for_screen(self.courses or [], self.assignments or [], today) if self.courses or self.assignments else None
+            AppHelper.callAfter(self.hud.hear, "school_says", dict(self.schoolSays))
+            AppHelper.callAfter(self.hud.hear, "school", found)
+        Thread(target=go, name="school", daemon=True).start()
+
+    @objc.python_method
     def showDay(self) -> None:
         items, timers = self.day.items, self.timers.for_day()
         if items is not None or timers:
@@ -295,6 +355,12 @@ class VectorApp(F.NSObject):
         elif what == "drop_routine":
             self.routines.remove(str(value))
             self.hud.hear("routines", self.routines.all)
+        elif what == "connect" and value in ("studentvue", "schoology"):
+            AppHelper.callAfter(self.connectSchool, value)
+        elif what == "disconnect" and value in ("studentvue", "schoology"):
+            keychain.forget(value)
+            self.courses, self.assignments = (None, self.assignments) if value == "studentvue" else (self.courses, None)
+            self.readSchool()
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":

@@ -22,6 +22,8 @@ class Facts:
 
 
 ABOUT_YOUR_DAY = _DAY
+ABOUT_SCHOOL = re.compile(r"\b(grades?|gpa|class(?:es)?|homework|assignments?|due|tests?|quiz(?:zes)?|exams?|scores?|points?|missing|report card|schoology|studentvue|"
+                          r"chem(?:istry)?|bio(?:logy)?|physics|algebra|geometry|calc(?:ulus)?|history|english|spanish|french|briefing|brief me|(?:an?|my) [abc](?: in)?)\b", re.I)
 ABOUT_THE_BRIEFING = re.compile(r"\b(?:briefing|brief me|catch me up)\b", re.I)
 HOW_TO_BRIEF = ("Speak for about thirty seconds. Say what's next and when, then anything overdue or due soon, then only the emails from the last day that need them to do something. "
                 "Say so if a day is clear. Finish with one useful suggestion. Leave out anything you couldn't check.")
