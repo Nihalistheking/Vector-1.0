@@ -2,7 +2,7 @@
 // Vector's hologram: a particle sphere with gauge rings, beams, dust and a floor. Plain WebGL, no libraries.
 //
 //   const holo = Hologram(canvas, {points: 12000, rings: 'full', floor: true, dust: true});
-//   holo.state = 'listening'; holo.voice = 0.6; holo.at(x, y, radius); holo.beams = [{x, y, on: 1}];
+//   holo.state = 'listening'; holo.voice = 0.6; holo.at(x, y, radius); holo.beams = [{x, y, on: 1}]; holo.pulse();
 //
 // Everything eases towards the values you set, so you can change them at any moment.
 
@@ -10,7 +10,7 @@ const LOOKS = {
   //           spin  rough swirl bright wave  size  warn
   idle:      [ .16,  .045, 0,    .82,   0,    1,    0],
   loading:   [ .50,  .20,  .50,  .60,   0,    .95,  0],
-  listening: [ .20,  .05,  0,    1.08,  1,    .95,  0],
+  listening: [ .20,  .05,  0,    1.12,  1,    1.07, 0],
   thinking:  [ .85,  .08,  1,    1.05,  .12,  1,    0],
   speaking:  [ .28,  .06,  0,    1.08,  .8,   1.02, 0],
   working:   [ .45,  .06,  .45,  .95,   .05,  1,    0],
@@ -19,7 +19,9 @@ const LOOKS = {
 };
 
 const SHARED = `precision highp float;
-uniform vec2 C, S; uniform mat3 R; uniform float T, L, F, Q, W, N, P, B;
+uniform vec2 C, S, X; uniform mat3 R; uniform float T, L, F, Q, W, N, P, B;
+// X is the shockwave: how far out it has got, and how strong it still is.
+float wave(float r, float thin) { float d = (r - X.x)*thin; return X.y*exp(-d*d); }
 float wob(vec3 p) { p += .6*sin(p.yzx*2.1 + T*.7); return .5*(sin(p.x*2.7 + T*.6)*sin(p.y*3.1 - T*.5) + sin(p.z*2.9 + T*.4)*sin(p.x*3.7 + p.y)); }
 vec3 turn(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c*p.x + s*p.z, p.y, c*p.z - s*p.x); }
 vec3 place(vec3 d, float r, float s, float disk) {
@@ -44,9 +46,9 @@ void main() { gl_FragColor = vec4(mix(K, vec3(1.), clamp(v - .5, 0., .7))*v, v*A
 const SHADERS = {
   dots: [`attribute vec4 a; attribute vec2 b; varying float v;
 void main() { vec3 p = place(a.xyz, b.x, a.w, step(.5, b.y)); gl_Position = project(p);
-  float spark = step(.965, a.w), z = smoothstep(-1.1, 1., p.z);
-  gl_PointSize = max(P*(1.2 + a.w*.8 + spark*1.9)/(1. - p.z*.3), 1.);
-  v = B*(.14 + .86*z*z)*(.6 + .4*sin(a.w*90. + T*(1. + a.w*3.)))*(1. + spark*1.4)*born(a.w); }`, DOTS],
+  float spark = step(.965, a.w), z = smoothstep(-1.1, 1., p.z), hit = wave(length(p), 6.);
+  gl_Position = project(p*(1. + hit*.09)); gl_PointSize = max(P*(1.2 + a.w*.8 + spark*1.9)/(1. - p.z*.3), 1.);
+  v = B*(.14 + .86*z*z)*(.6 + .4*sin(a.w*90. + T*(1. + a.w*3.)))*(1. + spark*1.4 + hit*1.6)*born(a.w); }`, DOTS],
   traces: [`attribute vec4 a; attribute vec2 b; varying float v;
 void main() { vec3 p = place(a.xyz, b.x, a.w, 0.); gl_Position = project(p);
   float x = fract(b.y*.8 + a.w*7. - T*(.10 + .20*a.w)*(1. + W)), z = smoothstep(-1.1, 1., p.z);
@@ -72,9 +74,13 @@ void main() { float t = fract(a.x + T*(.07 + .13*a.y)); vec2 p = mix(mix(E0, E1,
 void main() { vec3 p = a.xyz; p.y = fract(p.y*.5 + .5 + T*.005*(.4 + a.w))*2. - 1.; float z = .4 + p.z*.5 + .5;
   gl_Position = vec4(p.xy*1.1 - O*z*.05, 0., 1.); gl_PointSize = max(P*(.9 + 2.2*z*z*a.w), 1.);
   v = F*(.05 + .22*a.w*z*(.5 + .5*sin(T*.8 + a.w*40.))); }`, DOTS],
+  // The web everything hangs on: rings and spokes around the sphere, out to the edges of the screen.
+  web: [`attribute vec3 a; uniform vec2 O; varying float v;
+void main() { float r = length(a.xy); gl_Position = vec4(C + a.xy*S - O*r*.006, 0., 1.);
+  float run = fract(r*.16 - T*.07 + a.z*7.); v = F*(.055 + .05*step(.72, a.z) + .16*pow(run, 14.)*step(.5, a.z) + wave(r, 2.2)*.5)*smoothstep(2.05, 2.5, r)*exp(-(r - 2.)*.16); }`, LINES],
   floor: [`attribute vec2 a; uniform vec4 H; varying float v;
 void main() { float z = a.y + 6., r = length(a); gl_Position = vec4(C.x*z + a.x*H.z, H.x*z - H.y, 0., z);
-  float w = r - fract(T*.09)*13.; v = F*exp(-r*.20)*(.17 + (.30 + L)*exp(-w*w*3.))*smoothstep(.6, 2.4, z); }`, LINES],
+  float w = r - fract(T*.09)*13.; v = F*exp(-r*.20)*(.13 + (.24 + L)*exp(-w*w*3.) + wave(r*.55, 1.6)*.6)*smoothstep(.6, 2.4, z); }`, LINES],
   blur: [`attribute vec2 a; varying vec2 q; void main() { q = a*.5 + .5; gl_Position = vec4(a, 0., 1.); }`,
   `precision mediump float; varying vec2 q; uniform sampler2D X; uniform vec2 D; uniform float G;
 void main() { vec4 c = texture2D(X, q)*.227; c += (texture2D(X, q + D*1.385) + texture2D(X, q - D*1.385))*.316;
@@ -141,10 +147,9 @@ function Hologram(canvas, opt = {}) {
   function ring(speed, tiltX, tiltY, wander, build) { const g = []; build(g); rings.push({mesh: mesh(g, 4), speed, tiltX, tiltY, wander, angle: rand() * 6}); }
   if (o.rings === 'full') {
     ring(.05, 0, 0, .04, g => { for (let i = 0; i < 180; i++) tick(g, 1.20, i % 15 ? .022 : .05, i / 180 * TAU, i % 15 ? .0035 : .006, i % 15 ? .42 : .95); });
-    ring(-.16, 0, 0, .05, g => { arc(g, 1.44, .05, .2, 1.5, .5); arc(g, 1.44, .05, 1.62, 1.75, .9); arc(g, 1.44, .05, 2.5, 3.6, .38); arc(g, 1.44, .05, 4.2, 5.5, .5); arc(g, 1.44, .05, 5.62, 5.7, .9); });
-    ring(.10, 0, 0, .05, g => { arc(g, 1.51, .009, 0, TAU, .5); for (let i = 0; i < 72; i++) i % 9 < 6 && arc(g, 1.60, .016, i / 72 * TAU, (i + .6) / 72 * TAU, .5); });
-    ring(-.045, 0, 0, .06, g => { for (const a of [.3, 2.4, 4.5]) { arc(g, 1.78, .012, a, a + 1.25, .75); tick(g, 1.72, .12, a, .006, .9); tick(g, 1.72, .12, a + 1.25, .006, .9); arc(g, 1.78, .045, a + .5, a + .62, .8); } });
-    ring(.07, 0, 0, .06, g => { for (let i = 0; i < 120; i++) i % 40 < 25 && tick(g, 1.98, i % 5 ? .02 : .055, i / 120 * TAU, .004, .4); arc(g, 2.10, .008, .4, 2.2, .5); arc(g, 2.10, .008, 3.4, 5.4, .5); });
+    ring(-.10, 0, 0, .04, g => { for (const [a, n, k] of [[.2, 22, .5], [2.5, 16, .3], [4.2, 20, .5]]) for (let i = 0; i < n; i++) arc(g, 1.43, i % 7 === 3 ? .10 : .055, a + i * .058, a + i * .058 + .042, i % 7 === 3 ? .95 : k); arc(g, 1.43, .012, 1.62, 2.4, .5); arc(g, 1.43, .012, 3.55, 4.1, .5); });
+        ring(-.045, 0, 0, .05, g => { for (const a of [.3, 2.4, 4.5]) { arc(g, 1.97, .010, a, a + 1.25, .7); tick(g, 1.92, .10, a, .006, .9); tick(g, 1.92, .10, a + 1.25, .006, .9); arc(g, 1.97, .06, a + .5, a + .62, .85); } });
+    ring(.07, 0, 0, .06, g => { for (let i = 0; i < 120; i++) i % 40 < 25 && tick(g, 2.10, i % 5 ? .02 : .06, i / 120 * TAU, .004, .38); arc(g, 2.24, .008, .4, 2.2, .42); arc(g, 2.24, .008, 3.4, 5.4, .42); });
     ring(.45, 1.25, .25, .16, g => { arc(g, 1.13, .013, 0, TAU, .65); arc(g, 1.13, .045, .2, .9, .9); arc(g, 1.13, .045, 3.3, 4.0, .9); });
     ring(-.34, 1.05, -.85, .2, g => { arc(g, 1.09, .010, 0, TAU, .55); for (let i = 0; i < 48; i++) tick(g, 1.09, .035, i / 48 * TAU, .004, .55); });
   } else if (o.rings === 'small') {
@@ -160,7 +165,12 @@ function Hologram(canvas, opt = {}) {
     for (let r = 1; r <= 13; r++) for (let i = 0; i < 96; i++) for (const k of [i, i + 1]) grid.push(Math.cos(k / 96 * TAU) * r, Math.sin(k / 96 * TAU) * r);
     for (let i = 0; i < 48; i++) for (let r = 1; r < 13; r++) for (const k of [r, r + 1]) grid.push(Math.cos(i / 48 * TAU) * k, Math.sin(i / 48 * TAU) * k);
   }
-  const shapes = {dots: mesh(dots, 4, 2), traces: mesh(traces, 4, 2), bars: mesh(bars, 4), quad: mesh([-1, -1, 1, -1, -1, 1, 1, 1], 2), stream: mesh(stream, 3), motes: mesh(motes, 4), grid: mesh(grid, 2)};
+  const web = [];
+  if (o.floor || o.web) {
+    for (const r of [2.35, 2.9, 3.7, 4.8, 6.2]) for (let i = 0, z = rand() * .5; i < 180; i++) if (r !== 2.9 || i % 3) for (const k of [i, i + 1]) web.push(Math.cos(k / 180 * TAU) * r, Math.sin(k / 180 * TAU) * r, z);
+    for (let i = 0; i < 48; i++) { const z = i % 4 ? .3 + rand() * .3 : .75 + rand() * .25; for (let r = i % 4 ? 2.9 : 2.2; r < 7; r += .3) for (const q of [r, r + .3]) web.push(Math.cos(i / 48 * TAU) * q, Math.sin(i / 48 * TAU) * q, z); }
+  }
+  const shapes = {web: web.length && mesh(web, 3), dots: mesh(dots, 4, 2), traces: mesh(traces, 4, 2), bars: mesh(bars, 4), quad: mesh([-1, -1, 1, -1, -1, 1, 1, 1], 2), stream: mesh(stream, 3), motes: mesh(motes, 4), grid: mesh(grid, 2)};
 
   // Glow: a small copy of the picture, blurred twice, laid back on top
   let small, wide;
@@ -181,11 +191,12 @@ function Hologram(canvas, opt = {}) {
     const at = n => [0, 1].map(() => target(Math.max(1, W / n | 0), Math.max(1, H / n | 0))); small = at(4); wide = at(16);
   }
 
-  const look = LOOKS.loading.slice(); let time = 0, turned = 0, swirled = 0, voice = 0, formed = still ? 1 : 0, last = 0, frame = 0, running = false;
+  const look = LOOKS.loading.slice(); let time = 0, turned = 0, swirled = 0, voice = 0, formed = still ? 1 : 0, shock = 9, last = 0, frame = 0, running = false;
   const here = {x: 0, y: 0, r: 0, set: false}, mouse = {x: 0, y: 0};
   const holo = {state: 'loading', voice: 0, form: 1, formSpeed: .7, beams: [], mouse: {x: 0, y: 0}, ink: [.24, .75, 1], warn: [1, .62, .2],
     goal: {x: 0, y: 0, r: 100}, glide: 6,
     at(x, y, r, jump) { this.goal = {x, y, r}; if (jump || !here.set) Object.assign(here, this.goal, {set: true}); },
+    pulse() { if (!still) shock = .2; },  // a shockwave from the middle, for moments that matter
     get formed() { return formed; }, set formed(v) { formed = v; },
     start() { if (!running) { running = true; last = performance.now(); frame = requestAnimationFrame(step); } },
     stop() { running = false; cancelAnimationFrame(frame); }, once() { step(performance.now(), true); }};
@@ -200,6 +211,7 @@ function Hologram(canvas, opt = {}) {
   function scene(all, scale) {
     const v = {...all, P: all.P * scale};
     if (o.floor) { use('floor', {...v, H: [all.horizon, 1.15 + mouse.y * .06, .92 * all.S[0] / all.S[1], 0]}); draw(shapes.grid, gl.LINES); }
+    if (shapes.web) { use('web', {...v, O: [mouse.x, -mouse.y]}); draw(shapes.web, gl.LINES); }
     if (o.dust) { use('dust', {...v, O: [mouse.x, -mouse.y]}); draw(shapes.motes, gl.POINTS); }
     use('glow', v); draw(shapes.quad, gl.TRIANGLE_STRIP);
     use('traces', v); draw(shapes.traces, gl.LINES);
@@ -227,9 +239,10 @@ function Hologram(canvas, opt = {}) {
     for (const k of ['x', 'y']) mouse[k] += ((still ? 0 : holo.mouse[k]) - mouse[k]) * (1 - Math.exp(-dt * 4));
     formed = holo.form > formed ? Math.min(holo.form, formed + dt * holo.formSpeed) : Math.max(holo.form, formed - dt * 2.2);
     const pace = still ? .15 : 1; time += dt * pace; turned += dt * look[0] * pace; swirled += dt * look[2] * 1.5 * pace;
+    shock = Math.min(9, shock + dt * 3.4);
     for (const r of rings) r.angle += dt * r.speed * pace * (.6 + look[0] * 3.2);
     const radius = here.r * look[5] * (1 + voice * .05), c = clip(here.x, here.y), ink = holo.ink.map((k, i) => k + (holo.warn[i] - k) * look[6]);
-    const all = {C: c, S: [radius * ratio / W * 2, radius * ratio / H * 2], R: mat(.32 + mouse.y * .22, turned + mouse.x * .35, 0), T: time, L: voice, F: formed, Q: swirled, W: look[2], N: look[1],
+    const all = {C: c, S: [radius * ratio / W * 2, radius * ratio / H * 2], R: mat(.32 + mouse.y * .22, turned + mouse.x * .35, 0), T: time, L: voice, X: [shock, Math.max(0, 1 - shock / 6)], F: formed, Q: swirled, W: look[2], N: look[1],
       P: ratio * Math.max(.75, Math.min(1.5, here.r / 150)), B: look[3], K: ink, A: o.solid, horizon: c[1] * .35 - .12};
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.activeTexture(gl.TEXTURE0);
     if (o.bloom) {

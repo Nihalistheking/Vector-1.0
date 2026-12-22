@@ -3,7 +3,7 @@
 // The interface says "Sample day" whenever this is showing. Nothing here is real.
 const SAMPLE = {
   start: (d => (d.setDate(d.getDate() - (d.getDay() + 6) % 7), d.setHours(16, 14, 0, 0), d))(new Date()),
-  today: [{at: '17:00', what: 'Robotics practice'}, {at: '19:30', what: 'Algebra review'}, {at: '21:00', what: 'Start SAT prep'}],
+  today: [{at: '17:00', to: '18:30', what: 'Robotics practice'}, {at: '19:30', to: '20:15', what: 'Algebra review'}, {at: '21:00', to: '21:45', what: 'Start SAT prep'}],
   school: {
     gpa: '3.50',
     classes: [
@@ -47,10 +47,10 @@ function Pretend(hear, choices, panel) {
   function answer(ask, lines, show, work) {
     quiet(); hear('state', 'thinking'); hear('heard', ask); panel(show); let t = 900;
     if (work) { later(500, () => hear('caption', 'Working it out')); t = 1700; }
-    lines.forEach((line, i) => { later(t, () => { hear('state', 'speaking'); hear('caption', line); voice(.8); }); t += 1100 + line.length * 48; });
+    lines.forEach((line, i) => { const secs = .4 + line.length * .058; later(t, () => { hear('state', 'speaking'); hear('voice', secs); hear('caption', line); voice(.8); }); t += secs * 1000 + 350; });
     later(t, () => { quiet(); hear('state', 'idle'); panel(null); });
   }
-  return {chime, tell(what, value) {
+  return {chime, asks: TALKS.map(q => q.ask), tell(what, value) {
     if (what === 'talk' && value) { quiet(); chime('listen'); hear('state', 'listening'); hear('caption', ''); voice(.75); }
     else if (what === 'talk') { const q = TALKS[turn++ % TALKS.length]; chime('heard'); answer(q.ask, q.say(), q.panel, q.work); }
     else if (what === 'ask') { const q = TALKS.find(x => x.key.test(value)); q ? answer(value, q.say(), q.panel, q.work) : answer(value, ['This is only a preview, so I can act out a few questions.', 'The Vector on your Mac can answer that one.'], null); }

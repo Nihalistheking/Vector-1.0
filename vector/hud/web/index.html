@@ -10,11 +10,17 @@
 <body class="window">
 <div id="veil" aria-hidden="true"></div>
 <canvas id="holo" aria-hidden="true"></canvas>
+<div id="grain" aria-hidden="true"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="fade-left" gradientUnits="userSpaceOnUse" x1="20" x2="380"><stop stop-color="#7fe0ff" stop-opacity="0"/><stop offset="1" stop-color="#7fe0ff" stop-opacity=".75"/></linearGradient>
+  <linearGradient id="fade-right" gradientUnits="userSpaceOnUse" x1="380" x2="20"><stop stop-color="#7fe0ff" stop-opacity="0"/><stop offset="1" stop-color="#7fe0ff" stop-opacity=".75"/></linearGradient>
+  <linearGradient id="wing"><stop stop-color="#7fe0ff" stop-opacity="0"/><stop offset=".5" stop-color="#c9f3ff" stop-opacity=".9"/><stop offset="1" stop-color="#7fe0ff" stop-opacity="0"/></linearGradient>
+</defs></svg>
 <svg id="wires" aria-hidden="true"></svg>
+<svg id="dial" role="img" aria-label="Your next twelve hours"></svg>
 
 <header id="top">
   <div id="time"><b id="clock">Vector</b><span id="date"></span></div>
-  <svg id="scale" role="img" aria-label="Your day"></svg>
   <div id="status"></div>
 </header>
 
@@ -25,6 +31,7 @@
       <div class="corebox"></div>
       <div class="words" aria-live="polite"><p class="you"></p><p class="say"></p></div>
       <form class="ask"><label for="ask" class="hush">Type to Vector</label><input id="ask" autocomplete="off" placeholder="Type, or hold the sphere"><button>Ask</button></form>
+      <div class="hints"></div>
     </div>
     <div class="side right" id="right"></div>
   </section>

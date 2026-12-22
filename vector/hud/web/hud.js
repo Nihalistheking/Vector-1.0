@@ -38,7 +38,7 @@ const greeting = () => { const h = clock().getHours(); return (h < 5 ? 'Still up
 const row = (a, b, cls = 'soft') => `<div class="row"><span>${esc(a)}</span><span class="${cls}">${esc(b)}</span></div>`;
 const bar = (v, mark) => `<div class="bar"><i style="width:${+v}%"></i>${mark ? `<u style="left:${+mark}%"></u>` : ''}</div>`;
 const dial = (v, label, warn) => `<div><svg viewBox="0 0 64 64" role="img" aria-label="${label} ${v} percent"><circle class="k" cx="32" cy="32" r="29.5" pathLength="60"/><circle class="t" cx="32" cy="32" r="23"/><circle class="g${warn ? ' w' : ''}" cx="32" cy="32" r="23" pathLength="100" stroke-dasharray="${v} 100" transform="rotate(-90 32 32)"/><text x="32" y="38">${v}</text></svg>${label}</div>`;
-const countdown = left => `<svg viewBox="0 0 118 118" role="img" aria-label="${left} minutes to go">${Array.from({length: 60}, (_, i) => `<line x1="59" y1="${i % 5 ? 6 : 3}" x2="59" y2="13" transform="rotate(${i * 6} 59 59)" stroke="var(--ice)" stroke-width="1.6" opacity="${i < Math.min(60, left) ? 1 : .2}"/>`).join('')}<text x="59" y="66" text-anchor="middle" font-size="${left < 60 ? 38 : 26}" font-weight="200">${left < 60 ? left : `${left / 60 | 0}h ${left % 60}`}</text><text x="59" y="84" text-anchor="middle" font-size="13" style="fill:var(--soft)">min</text></svg>`;
+const span = left => left < 60 ? `${left}<small>min</small>` : `${left / 60 | 0}<small>h</small> ${left % 60}<small>min</small>`;
 const spark = (v, warn) => { const lo = Math.min(...v), hi = Math.max(...v), at = v.map((y, i) => `${i / (v.length - 1) * 88 + 1},${20 - (y - lo) / (hi - lo || 1) * 17}`); return `<svg viewBox="0 0 92 23" width="92" height="23" role="img" aria-label="${warn ? 'Going down' : 'Going up'}"><polyline points="${at.join(' ')}" fill="none" stroke="var(--${warn ? 'warn' : 'ice'})" stroke-width="1.8"/><circle cx="${at.at(-1).split(',')[0]}" cy="${at.at(-1).split(',')[1]}" r="2.6" fill="var(--${warn ? 'warn' : 'ice'})"/></svg>`; };
 const arcs = s => `<svg class="arcs" viewBox="0 0 262 196" role="img" aria-label="${esc(s.classes.map(c => `${c.name} ${c.grade}`).join(', '))}">${s.classes.slice(0, 5).map((c, i) => { const r = 92 - i * 16, ring = `cx="160" cy="98" r="${r}" pathLength="100" stroke-width="7" transform="rotate(-90 160 98)"`; return `<circle class="t" ${ring} stroke-dasharray="75 100"/><circle class="g${c.slipping ? ' w' : ''}" ${ring} stroke-dasharray="${c.grade * .75} 100"/><text class="lb" x="152" y="${98 - r + 5}">${esc(c.name)} <tspan font-weight="600">${c.grade.toFixed(1)}</tspan></text>`; }).join('')}<text x="160" y="103" text-anchor="middle" font-size="24" font-weight="200">${esc(s.gpa)}</text><text x="160" y="119" text-anchor="middle" font-size="13" style="fill:var(--soft)">GPA</text></svg>`;
 const steps = list => `<ol class="steps">${list.map(s => `<li class="${s.did ? 'did' : s.doing ? 'doing' : ''}">${esc(s.what)}<span>${esc(s.took || '')}</span></li>`).join('')}</ol>`;
@@ -48,7 +48,7 @@ const PANELS = {
   setup: {title: 'Finish setting up', body: () => `<p>Vector can’t hear your talk key yet. Turn on <b>Vector</b> under Input Monitoring.</p><button data-tell="open_keys">Open that setting</button><p class="soft">Until then, hold the sphere or the space bar to talk.</p>`},
   today: {title: 'Today', big: true, empty: 'Your calendar, reminders and timers show up here once they’re connected.', body(d) {
     const t = minute(), next = d.find(e => mins(e.at) > t); if (!next) return '<p class="soft">Nothing left today.</p>';
-    return `<div class="next">${countdown(mins(next.at) - t)}<div><strong>${esc(next.what)}</strong><span class="soft">${pretty(mins(next.at))}</span></div></div>` + d.filter(e => e !== next && mins(e.at) > t).map(e => row(e.what, pretty(mins(e.at)))).join(''); }},
+    return `<div class="next"><div class="hero">${span(mins(next.at) - t)}</div><strong>${esc(next.what)}</strong><span class="soft">${pretty(mins(next.at))}${next.to ? ` to ${pretty(mins(next.to))}` : ''}</span></div>` + d.filter(e => e !== next && mins(e.at) > t).map(e => row(e.what, pretty(mins(e.at)))).join(''); }},
   school: {title: 'School', big: true, empty: 'Grades, due dates and what-if grades show up here once StudentVUE and Schoology are connected.', body: d => arcs(d) + `<div class="few">${d.classes.slice(0, 4).map(c => `<span>${esc(c.name)}</span><span class="${c.slipping ? 'warn' : ''}">${c.grade.toFixed(1)}</span>`).join('')}</div>` + d.due.map(e => `<div>${row(e.what, e.when, e.soon ? 'warn' : 'soft')}${bar(e.done).replace('"bar"', '"bar due"')}</div>`).join('')},
   job: {title: 'What Vector’s doing', big: true, empty: 'Ask something and each step shows up here as it happens.', body: d => `<div><div style="font-size:19px;line-height:1.25">${esc(d.title)}</div><div class="soft">${esc(d.brain)}</div></div>${steps(d.steps)}` + (data('claude') == null ? '' : `<div>${row('Claude limit', `${data('claude')}% left`, '')}${bar(data('claude'), 10)}</div><span class="soft note" style="font-size:14px">At 10%, Qwen4 takes over and Vector tells you.</span>`)},
   talks: {title: 'Conversation', empty: 'What you say, and what Vector says back, shows up here.', body: d => d.slice(-3).map(t => `<div><div class="soft">${esc(t.you)}</div><div>${esc(t.say)}</div></div>`).join('')},
@@ -56,8 +56,8 @@ const PANELS = {
   mac: {title: 'This Mac', empty: 'Checking…', body: d => `<div class="dials">${dial(d.memory, 'Memory', d.memory > 90)}${dial(d.cpu, 'CPU')}${dial(d.gpu, 'GPU')}${d.battery == null ? '' : dial(d.battery, 'Battery', d.battery < 15)}</div>`},
   music: {title: 'Music', body: d => `<div class="row"><span>${esc(d.title)}<br><span class="soft">${esc(d.by)}</span></span><span class="eq" style="width:58px">${Array.from({length: 9}, (_, i) => `<i style="animation-duration:${.5 + (i * 37 % 50) / 70}s"></i>`).join('')}</span></div>${bar(d.done)}`},
 };
-const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b" pathLength="100"/></svg><i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
-const plain = (title, html, cls = 'c12', meta = '') => `<section class="panel ${cls}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b" pathLength="100"/></svg><header><h2>${title}</h2><span class="meta">${meta}</span></header><div class="body">${html}</div></section>`;
+const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
+const plain = (title, html, cls = 'c12', meta = '') => `<section class="panel ${cls}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><header><h2>${title}</h2><span class="meta">${meta}</span></header><div class="body">${html}</div></section>`;
 const overlay = () => body.classList.contains('overlay');
 function fit() {  // in a short window panels get tighter, then the least important ones step aside
   for (const side of all('.side')) {
@@ -74,18 +74,26 @@ function wanted() {
 function fill(id) {
   const p = $(`#p-${id}`); if (!p) return; const d = PANELS[id].empty || data(id) != null ? data(id) : {}, empty = d == null || Array.isArray(d) && !d.length;
   const html = empty ? `<div class="none"><p>${PANELS[id].empty}</p></div>` : PANELS[id].body(d); if (p.html !== html) $('.body', p).innerHTML = p.html = html;
-  $('.meta', p).textContent = !empty && sample() && live[id] == null && ['today', 'school', 'job', 'messages'].includes(id) ? 'Sample' : '';
 }
 function layout(show = true) {
   const [l, r] = wanted(), key = [l, r].join(); if (layout.key !== key) { layout.key = key; $('#left').innerHTML = l.map(shell).join(''); $('#right').innerHTML = r.map(shell).join(''); [...l, ...r].forEach(fill); all('#stage [data-name=home] .panel').forEach(p => sizes.observe(p)); if (show && booted) reveal($('[data-name=home]')); }
   else [...l, ...r].forEach(fill);
   fit();
 }
+// Side panels curve around the sphere like the inside of a visor. Everything else is a plain plate with two cut corners.
 function frame(p) {
-  const w = p.offsetWidth, h = p.offsetHeight, c = 16; if (!w) return;
-  all('.fr path', p).forEach(x => x.setAttribute('d', `M${c} .5H${w - .5}V${h - c}L${w - c} ${h - .5}H.5V${c}Z`));
+  const w = p.offsetWidth, h = p.offsetHeight, side = innerWidth > 980 && p.closest('.side'), bg = $('.bg', p), set = (k, d, style = '') => { const e = $(`.fr .${k}`, p); if (e) { e.setAttribute('d', d); e.style.stroke = style; } }; if (!w) return;
+  if (!side) { const c = 16; bg.style.clipPath = ''; p.style.removeProperty('--in'); set('a', `M${c} .5H${w - .5}V${h - c}L${w - c} ${h - .5}H.5V${c}Z`); set('b', `M${c + 8} .5h34M${w - c - 8} ${h - .5}h-34`); set('c', ''); set('d', ''); return; }
+  const left = side.id === 'left', H = side.clientHeight, top = p.offsetTop, mid = Math.max(H * .38, Math.min(H * .62, holo.goal.y - 74)), R = Math.max(560, H * 1.25), n = v => v.toFixed(1);
+  const bulge = y => R - Math.sqrt(Math.max(0, R * R - (y - mid) ** 2)), most = Math.max(bulge(0), bulge(H)), x = y => left ? w - most + bulge(top + y) : most - bulge(top + y), out = left ? 1 : -1;
+  const arc = (a, b) => `M${n(x(a))} ${n(a)}A${n(R)} ${n(R)} 0 0 ${left ? 0 : 1} ${n(x(b))} ${n(b)}`, inset = most - bulge(top + Math.max(0, Math.min(h, mid - top)));
+  if (Math.abs(inset - (p.inset ?? -99)) > 1) p.style.setProperty('--in', `${n(p.inset = inset)}px`);
+  bg.style.clipPath = `path("M${left ? 0 : w} 0L${arc(0, h).slice(1)}L${left ? 0 : w} ${h}Z")`;
+  let ticks = ''; for (let y = 3; y < h - 2; y += 8) ticks += `M${n(x(y) + out * 6)} ${y}h${out * ((y - 3) % 40 ? 3 : 8)}`;
+  set('a', arc(0, h)); set('b', arc(11, 43)); set('c', ticks); set('d', `M${n(x(0))} .5H${left ? 0 : w}M${n(x(h))} ${h - .5}H${n(x(h) - out * w * .5)}`, `url(#fade-${side.id})`);
+  const pin = $('.pin', p); if (pin) pin.style.left = `${n(x(27) + out * 11)}px`;
 }
-const sizes = new ResizeObserver(list => { list.forEach(e => frame(e.target)); wires(); });
+const sizes = new ResizeObserver(list => { fit(); all('.panel').forEach(frame); list.forEach(e => frame(e.target)); wires(); });
 function scramble(el) {
   if (still || choices.calm || !el || el.busy) return; const word = el.textContent, t0 = performance.now(), junk = '/\\|<>-+=*#01'; el.busy = true;
   (function go() { const k = (performance.now() - t0) / 420; if (k >= 1) { el.textContent = word; el.busy = false; return; } el.textContent = [...word].map((ch, i) => ch === ' ' || i / word.length < k ? ch : junk[Math.random() * junk.length | 0]).join(''); requestAnimationFrame(go); })();
@@ -96,20 +104,41 @@ function reveal(el, gap = 130) {
   $('#wires').classList.remove('on'); setTimeout(() => { wires(); $('#wires').classList.add('on'); }, quick ? 0 : 350);
 }
 function pins() { return screen === 'home' ? all('[data-name=home] .panel:not([hidden])').map(p => { const b = $('.pin', p).getBoundingClientRect(); return {id: p.id.slice(2), x: b.x + b.width / 2, y: b.y + b.height / 2}; }) : []; }
+let strung = '';
 function wires() {
-  const {x, y, r} = holo.goal, far = r * 2.16, count = {}; let html = '';
-  const draw = (d, ex, ey) => { html += `<path pathLength="1" d="${d}"/><path class="go" pathLength="1" d="${d}"/><circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.4"/>`; };
-  if (overlay()) for (const p of pins()) { if (!p.x) continue; const side = p.x < x ? -1 : 1, i = count[side] = (count[side] ?? -1) + 1, ey = y - 26 + i * 22, ex = x + side * Math.sqrt(far * far - (ey - y) ** 2), bend = p.x - side * (44 - i * 13); draw(`M${p.x.toFixed(1)} ${p.y.toFixed(1)}H${bend.toFixed(1)}V${(ey - 12).toFixed(1)}l${-side * 12} 12H${ex.toFixed(1)}`, ex, ey); }
-  else if (innerWidth > 980) for (const p of pins()) { if (!p.x) continue; const side = p.x < x ? -1 : 1, a = Math.atan2(p.y - y, p.x - x), ex = x + Math.cos(a) * far, ey = y + Math.sin(a) * far, bend = p.x - side * Math.max(14, Math.abs(p.x - ex) * .35); if ((ex - p.x) * side > -12) continue; draw(`M${p.x.toFixed(1)} ${p.y.toFixed(1)}H${bend.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`, ex, ey); }
-  $('#wires').innerHTML = html;
+  const {x, y, r} = holo.goal, far = r * 1.98, count = {}, home = screen === 'home' && innerWidth > 980 && r, list = home ? pins().filter(p => p.x) : [], key = list.map(p => p.id).join() + !!home, n = v => v.toFixed(1), svg = $('#wires');
+  if (key !== strung) { strung = key; svg.innerHTML = list.map(() => '<path pathLength="1"/><path class="go" pathLength="1"/><circle r="2.4"/>').join('') + (home ? '<path class="wing"/>' : ''); }
+  list.forEach((p, k) => {
+    const s = p.x < x ? -1 : 1, i = count[s] = (count[s] ?? -1) + 1; let ex, ey, d;
+    if (overlay()) { ey = y - 26 + i * 22; ex = x + s * Math.sqrt(far * far - (ey - y) ** 2); d = `M${n(p.x)} ${n(p.y)}H${n(p.x - s * (44 - i * 13))}V${n(ey - 12)}l${-s * 12} 12H${n(ex)}`; }  // down beside the panels, so they never cross the words
+    else { const a = Math.max(-1.05, Math.min(1.05, Math.atan2(p.y - y, Math.abs(p.x - x)))); ex = x + s * Math.cos(a) * far; ey = y + Math.sin(a) * far; const run = Math.abs(p.x - ex) - Math.abs(p.y - ey) * .6; d = run < 6 ? '' : `M${n(p.x)} ${n(p.y)}H${n(ex + s * Math.abs(p.y - ey) * .6)}L${n(ex)} ${n(ey)}`; }
+    const [a, go, end] = [k * 3, k * 3 + 1, k * 3 + 2].map(j => svg.children[j]); a.setAttribute('d', d); go.setAttribute('d', d); end.setAttribute('cx', ex); end.setAttribute('cy', ey); end.style.display = d ? '' : 'none';
+  });
+  if (home) { const from = r * 1.86, to = Math.min(r * 3.3, overlay() ? innerWidth * .3 : innerWidth / 2 - 60); svg.lastChild.setAttribute('d', [-1, 1].map(s => `M${n(x + s * from)} ${n(y)}L${n(x + s * (from + 26))} ${n(y - 2.2)}L${n(x + s * to)} ${n(y)}L${n(x + s * (from + 26))} ${n(y + 2.2)}Z`).join('')); }
 }
-function focus(id) { focused = id; all('.panel').forEach(p => p.classList.toggle('busy', p.id === `p-${id}`)); }
+// The ring around the sphere is a clock face. It shows where you are now, how long until the next thing, and what comes after.
+function clockface() {
+  const {x, y, r} = holo.goal; if (!r) return; const big = r > 105, now = minute(), size = big ? 13 / r * 100 : 0;
+  const at = (m, q) => { const a = m % 720 / 360 * Math.PI; return `${(Math.sin(a) * q).toFixed(2)} ${(-Math.cos(a) * q).toFixed(2)}`; }, arc = (a, b, q) => `M${at(a, q)}A${q} ${q} 0 ${b - a > 360 ? 1 : 0} 1 ${at(b, q)}`, xy = (m, q) => { const [a, b] = at(m, q).split(' '); return `x="${a}" y="${b}" dy=".36em"`; };
+  const soon = (data('today') || []).map(e => ({...e, m: mins(e.at), end: Math.max(e.to ? mins(e.to) : 0, mins(e.at) + 5)})).filter(e => e.end > now && e.m < now + 690), next = soon.find(e => e.m > now);
+  let small = '', large = ''; for (let i = 0; i < 60; i++) i % 5 ? small += `M${at(i * 12, 160)}L${at(i * 12, 163)}` : large += `M${at(i * 12, 157)}L${at(i * 12, 164)}`;
+  let out = `<path d="${small}" stroke="var(--ice)" stroke-opacity=".5" stroke-width=".7"/><path d="${large}" stroke="var(--ice)" stroke-width="1.3"/>`;
+  if (next) out += `<path class="wait" d="${arc(now, next.m, 169)}" stroke-width="3.4" stroke-dasharray=".7 1.9"/>`;
+  let last = -99; for (const e of soon) { out += `<path class="ev${e === next ? ' next' : ''}" d="${arc(Math.max(e.m, now), e.end, 169)}" stroke-width="4.6"/>`; if (big && e.m > now && e.m - last > 40) { out += `<text ${xy(e.m, 186)} style="fill:var(--hot)">${pretty(e.m).replace(/ .M/, '')}</text>`; last = e.m; } }
+  if (big) for (const h of [12, 3, 6, 9]) if (!soon.some(e => Math.abs((e.m - h * 60) % 720) < 25 || Math.abs((e.m - h * 60) % 720) > 695)) out += `<text ${xy(h * 60, 149)}>${h}</text>`;
+  out += `<path class="now" d="M${at(now, 164)}L${at(now - 5, 177)}L${at(now + 5, 177)}Z"/>`;
+  const svg = $('#dial'); if (svg.drawn !== out + big) { svg.drawn = out + big; if (!svg.firstChild) svg.innerHTML = '<g></g>'; svg.firstChild.innerHTML = out; svg.setAttribute('aria-label', next ? `Next: ${next.what} at ${pretty(next.m)}` : 'Nothing left today'); }
+  Object.assign(svg.firstChild.style, {transform: `translate(${x}px,${y}px) scale(${r / 100})`, opacity: booted || over ? 1 : 0}); svg.style.setProperty('--t', `${size}px`);
+}
+function focus(id) { focused = $(`#p-${id}`) ? id : null; body.classList.toggle('focusing', !!focused); all('.side .panel').forEach(p => p.classList.toggle('busy', p.id === `p-${focused}`)); }
+const ABOUT = [['school', /grade|class|homework|assignment|test\b|quiz|essay|\bdue\b|study/i], ['today', /today|tonight|schedule|calendar|remind|tomorrow|next\b|busy|when\b/i], ['messages', /text|message|e-?mail|inbox/i], ['mac', /battery|memory|cpu|storage/i], ['music', /music|song|playlist|spotify|playing/i]];
+const about = text => ABOUT.find(([id, words]) => words.test(text) && data(id) != null && $(`#p-${id}`))?.[0];
 
 // ---- the sphere
 function place(jump) {
   const box = $('.screen:not([hidden]) .corebox')?.getBoundingClientRect(); if (!box || !box.width) return;
-  const r = overlay() ? 92 : Math.min(box.width / 3.5, box.height / 2.9), x = box.x + box.width / 2, y = box.y + box.height / 2;
-  holo.at(x, y, r, jump); Object.assign($('#core').style, {left: `${x - r * 1.15}px`, top: `${y - r * 1.15}px`, width: `${r * 2.3}px`, height: `${r * 2.3}px`}); wires();
+  const r = overlay() ? 88 : Math.min(box.width / (innerWidth > 980 ? 3.7 : 4), box.height / 3.62), x = box.x + box.width / 2, y = box.y + box.height / 2;
+  holo.at(x, y, r, jump); Object.assign($('#core').style, {left: `${x - r * 1.15}px`, top: `${y - r * 1.15}px`, width: `${r * 2.3}px`, height: `${r * 2.3}px`}); wires(); clockface();
 }
 let mx = 0, my = 0, tx = 0, ty = 0;
 addEventListener('pointermove', e => { if (still || choices.calm || e.pointerType === 'touch') return; tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; holo.mouse = {x: tx, y: ty}; });
@@ -122,7 +151,12 @@ addEventListener('pointermove', e => { if (still || choices.calm || e.pointerTyp
 })();
 
 // ---- words
-function speak(text, you) { all('.words').forEach(w => { if (you !== undefined) $('.you', w).textContent = you; const s = $('.say', w); if (still || !text) s.textContent = text || ''; else s.innerHTML = text.split(' ').map((x, i) => `<i style="animation-delay:${Math.min(i * 45, 900)}ms">${esc(x)} </i>`).join(''); }); }
+// Words light up as they're said. `secs` is how long the voice takes to say them.
+function speak(text, you, secs) {
+  const each = secs ? secs / (text.length + 1) : Math.min(.03, .7 / (text?.length || 1)); let gone = 0;
+  const html = still || !text ? esc(text) : text.split(' ').map(x => { const at = gone * each; gone += x.length + 1; return `<i style="animation-delay:${at.toFixed(2)}s">${esc(x)} </i>`; }).join('');
+  all('.words').forEach(w => { if (you !== undefined) $('.you', w).textContent = you; $('.say', w).innerHTML = html; });
+}
 function rest() { if (live.state === 'idle' && !overlay() && (!live.note || /^(Ready|Waking up)$/.test(live.note))) speak(greeting(), ''); }
 
 // ---- the top of the screen
@@ -130,11 +164,7 @@ function top() {
   const t = clock(); $('#clock').textContent = t.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); $('#date').textContent = t.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
   const dot = (label, cls = '') => `<span class="${cls}">${label}</span>`;
   $('#status').innerHTML = (sample() ? dot('Sample day', 'warn') : '') + dot(live.state === 'loading' && bridge ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, live.state === 'loading' && bridge ? 'off' : '') + dot(!bridge || live.claude_on ? 'Claude ready' : 'Claude not connected', !bridge || live.claude_on ? '' : 'off');
-  const s = $('#scale'), w = s.clientWidth, h = 58, now = minute(), per = w / 480, x = m => (m - now) * per + w * .32; if (!w) return; let out = '';
-  for (let m = Math.ceil((now - 170) / 10) * 10; m < now + 340; m += 10) { const hour = m % 60 === 0; out += `<line x1="${x(m).toFixed(1)}" x2="${x(m).toFixed(1)}" y1="${hour ? 20 : 25}" y2="32" stroke-opacity="${hour ? .9 : .35}"/>`; const gap = x(m) - x(now); if (hour && (gap < -62 || gap > 28)) out += `<text x="${x(m).toFixed(1)}" y="13" text-anchor="middle">${pretty((m + 1440) % 1440).replace(':00', '')}</text>`; }
-  const events = (data('today') || []).map(e => ({...e, x: x(mins(e.at))})).filter(e => e.x > 0 && e.x < w);
-  events.forEach((e, i) => { const fits = ((events[i + 1]?.x ?? w) - e.x - 22) / 7.2 | 0; out += `<path d="M${e.x} 34l5 8h-10z" fill="var(--ice)"/>`; if (fits > 5) out += `<text class="ev" x="${e.x + 10}" y="50">${esc(e.what.length > fits ? `${e.what.slice(0, fits - 1).trim()}…` : e.what)}</text>`; });
-  s.innerHTML = out + `<line x1="${x(now)}" x2="${x(now)}" y1="4" y2="54" stroke-width="2"/><text class="ev" x="${x(now)}" y="0" dy="13" dx="-8" text-anchor="end">Now</text>`;
+  clockface();
 }
 
 // ---- the other screens
@@ -240,7 +270,7 @@ const FORMS = {
 function choose(key, value) { choices = {...choices, [key]: value}; body.classList.toggle('calm', !!choices.calm); tell('choice', {key, value}); if (key === 'sample') { layout.key = ''; top(); layout(); if (screen !== 'home' && screen !== 'controls') go(screen); } if (screen === 'controls') redraw('controls'); if (choices.calm) { tx = ty = 0; holo.mouse = {x: 0, y: 0}; } }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.go) go(d.go); else if (d.tell) tell(d.tell); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
+  if (d.go) go(d.go); else if (d.ask) tell('ask', d.ask); else if (d.tell) tell(d.tell, d.value); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
 });
 document.addEventListener('change', e => { const d = e.target.dataset; if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
 document.addEventListener('input', e => { if (e.target.id === 'score') grade(); });
@@ -251,23 +281,41 @@ core.addEventListener('pointerdown', e => { e.preventDefault(); core.setPointerC
 const typing = e => e.target.closest?.('input,select,textarea,[role=switch],nav button,.main button,form button');
 addEventListener('keydown', e => { if (e.code === 'Space' && !typing(e)) { e.preventDefault(); if (!e.repeat) hold(true); } if (e.key === 'Escape') { tell('stop'); } }); addEventListener('keyup', e => { if (e.code === 'Space' && holding) { e.preventDefault(); hold(false); } }); addEventListener('blur', () => { hold(false); if (!over) holo.fps = 30; }); addEventListener('focus', () => holo.fps = 60);
 
+// ---- things to try, what's ready while it wakes up, and the bottom bar's curve
+const READY = {ears: 'Hearing', voice: 'Voice', brain: 'Qwen4'}, ready = {};
+function hints() {
+  const h = clock().getHours(), box = $('.hints'); if (!box) return;
+  if (!booted) { box.className = 'hints boot'; box.innerHTML = Object.entries(READY).map(([k, v]) => `<span class="${ready[k] || !bridge ? 'up' : ''}">${v}</span>`).join(''); return; }
+  const list = !bridge ? pretend.asks.slice(0, 2) : [data('today')?.length ? 'What’s next today?' : h < 12 ? 'Give me a fun fact to start the day' : 'Explain something in one minute', h < 16 ? 'Quiz me on vocabulary' : 'Help me plan my homework', h > 20 ? 'Tell me something calming' : 'What’s 18% of 250?'];
+  box.className = 'hints'; box.innerHTML = list.map(q => `<button data-ask="${esc(q)}">${esc(q)}</button>`).join('');
+}
+function bend() {
+  const nav = $('#nav'), R = 2100, half = innerWidth / 2, rise = dx => R - Math.sqrt(R * R - dx * dx), at = (dx, y) => `${(half + dx).toFixed(1)} ${(y - rise(dx)).toFixed(1)}`; if (innerWidth <= 980) return;
+  let ticks = '', wide = Math.min(430, half - 30); for (let dx = -wide; dx <= wide; dx += 12) ticks += `M${at(dx, 24)}l0 ${Math.abs(dx % 60) < 1 ? 7 : 3}`;
+  $('svg', nav).innerHTML = `<path d="M${at(-wide, 24)}A${R} ${R} 0 0 0 ${at(wide, 24)}" stroke-opacity=".45"/><path d="${ticks}" stroke-opacity=".5"/>`;
+  all('button', nav).forEach(b => { const dx = b.offsetLeft + b.offsetWidth / 2 - half; b.style.setProperty('--up', `${(8 - rise(dx)).toFixed(1)}px`); b.style.setProperty('--lean', `${(-dx / R * 57.3).toFixed(2)}deg`); });
+}
+
 // ---- what Vector says is happening
 function step(what) { const t = live.turn; if (!t) return; const now = performance.now(), s = t.steps.at(-1); if (s?.what === what) return; if (s) { s.did = true; s.doing = false; s.took = `${((now - t.at) / 1000).toFixed(1)}s`; } if (what) t.steps.push({what, doing: true}); t.at = now; live.job = t; fill('job'); }
 const HEAR = {
   state(name) {
     const was = live.state; live.state = holo.state = name; if (!/listening|speaking/.test(name)) holo.voice = 0;
+    body.classList.toggle('listening', name === 'listening'); if (name !== was && /listening|speaking/.test(name)) holo.pulse?.(); if (name === 'idle' && bridge) focus(null);
     if (bridge) { if (name === 'listening') { live.turn = {title: 'Listening', brain: '', steps: [], at: performance.now()}; step('Listening to you'); } if (name === 'thinking') { if (was !== 'listening') live.turn = {title: 'Thinking', brain: live.brain, steps: [], at: performance.now()}; step('Turning your voice into text'); } if (/idle|stopped/.test(name)) step(null); }
     $('#wires').classList.toggle('busy', /thinking|speaking|working/.test(name)); if (name === 'stopped') setTimeout(() => { if (live.state === 'stopped') { live.state = holo.state = 'idle'; live.note = ''; rest(); } }, 1700);
     top(); if (name === 'idle' && was === 'loading') begin();
   },
   level(v) { holo.voice = v; },
-  heard(text) { if (live.turn) { live.turn.title = text; live.turn.brain = `${live.brain}, on this Mac`; step(`${live.brain} is answering`); } live.talks = [...live.talks, {you: text, say: ''}].slice(-12); speak('', text); if (bridge) layout(); },
-  caption(text) { if (bridge && text === 'Working it out') step('Working it out'); live.note = text; text === 'Ready' ? rest() : speak(text); },
+  heard(text) { if (live.turn) { live.turn.title = text; live.turn.brain = `${live.brain}, on this Mac`; step(`${live.brain} is answering`); } live.talks = [...live.talks, {you: text, say: ''}].slice(-12); speak('', text); if (bridge) { layout(); focus(about(text)); } },
+  voice(secs) { live.secs = secs; },
+  progress(part) { ready[part] = true; hints(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },
+  caption(text) { if (bridge && text === 'Working it out') step('Working it out'); live.note = text; text === 'Ready' ? rest() : speak(text, undefined, live.secs); live.secs = 0; },
   said(text) { step('Answering out loud'); const t = live.talks.at(-1); if (t) t.say += (t.say ? ' ' : '') + text; fill('talks'); },
   mac(d) { live.mac = d; fill('mac'); if (!$('#p-mac')) layout(); }, mode(m) { live.mode = m; }, brain(b) { live.brain = b; top(); }, keys(ok) { live.keys = ok; layout(); if (screen === 'controls') redraw('controls'); },
   choices(c) { const was = choices.sample; choices = {...choices, ...c}; body.classList.toggle('calm', !!choices.calm); top(); if (was !== choices.sample) layout.key = ''; layout(); if (screen === 'controls') redraw('controls'); },
   alerts(a) { alerts = a; if (screen === 'alerts') redraw('alerts'); }, screen: go,
-  alert(a) { if (a.how === 'ignore') return; const c = document.createElement('div'); c.className = 'card'; c.innerHTML = `<section class="panel on"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/></svg><div style="padding:13px 16px"><div class="row"><b>${esc(a.who)}</b><span class="soft">${esc(a.app)}</span></div><div>${esc(a.text)}</div></div></section>`; $('#cards').append(c); frame($('.panel', c)); if (live.state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = live.state; }, 1600); } setTimeout(() => c.remove(), 8000); },
+  alert(a) { if (a.how === 'ignore') return; const c = document.createElement('div'); c.className = 'card'; c.innerHTML = `<section class="panel on"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><div style="padding:13px 16px"><div class="row"><b>${esc(a.who)}</b><span class="soft">${esc(a.app)}</span></div><div>${esc(a.text)}</div></div></section>`; $('#cards').append(c); frame($('.panel', c)); if (live.state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = live.state; }, 1600); } setTimeout(() => c.remove(), 8000); },
   // The panels over your desktop grow out of the orb, and shrink back into it.
   open(from) { body.classList.add('open'); layout.key = ''; layout(false); holo.start(); if (from) { holo.at(from.x, from.y, from.r, true); holo.formed = 1; } holo.glide = 7; place(); reveal($('[data-name=home]'), 70); },
   close(to) { body.classList.remove('open'); all('.panel').forEach(p => p.classList.remove('on')); $('#wires').classList.remove('on'); if (to) { holo.glide = 9; holo.at(to.x, to.y, to.r); } speak('', ''); },
@@ -279,13 +327,13 @@ function hear(topic, value) { HEAR[topic]?.(value); } window.hear = hear;
 // If this page is republished while you have it open, it comes back the way you left it.
 const hot = window.claude?.hot;
 hot?.snapshot(() => ({choices, alerts, screen, typed: $('#ask').value}));
-function begin() { if (booted) return; booted = true; holo.form = 1; layout(); reveal($(`[data-name=${screen}]`), 170); setTimeout(rest, still ? 0 : 900); }
-$('#nav').innerHTML = Object.entries(nav).map(([k, v]) => `<button data-go="${k}" aria-current="${k === 'home'}">${v}</button>`).join('') + '<button class="stop" data-tell="stop">Stop</button>';
+function begin() { if (booted) return; booted = true; holo.form = 1; holo.pulse?.(); hints(); clockface(); layout(); reveal($(`[data-name=${screen}]`), 170); setTimeout(rest, still ? 0 : 900); }
+$('#nav').innerHTML = Object.entries(nav).map(([k, v]) => `<button data-go="${k}" aria-current="${k === 'home'}">${v}</button>`).join('') + '<button class="stop" data-tell="stop">Stop</button><svg aria-hidden="true"></svg>';
 function boot(left) {
 if (left?.choices) { choices = {...choices, ...left.choices}; alerts = left.alerts; $('#ask').value = left.typed || ''; }
 if (over) body.className = 'overlay'; if (window.VECTOR?.mac) body.classList.add('mac');
-layout(false); top(); setInterval(() => { top(); for (const k of ['today']) fill(k); }, 5000);
-const moved = () => { top(); fit(); place(!over); }; new ResizeObserver(moved).observe(body); addEventListener('scroll', () => place(true), {passive: true}); addEventListener('resize', moved);
+layout(false); top(); hints(); bend(); setInterval(() => { top(); for (const k of ['today']) fill(k); }, 5000);
+const moved = () => { place(!over); fit(); all('.panel').forEach(frame); top(); bend(); }; new ResizeObserver(moved).observe(body); addEventListener('scroll', () => place(true), {passive: true}); addEventListener('resize', moved);
 place(true); holo.formed = 0; holo.form = bridge && !over ? .55 : 1; if (!over) holo.start();
 if (!bridge) { live.state = holo.state = 'working'; setTimeout(() => { holo.state = 'idle'; HEAR.state('idle'); begin(); }, still ? 0 : 1300); $('.mid').insertAdjacentHTML('beforeend', '<p class="soft" style="font-size:14px">A preview that acts out a few questions. The real one is on your Mac.</p>'); const h = left?.screen || location.hash.slice(1); if (nav[h] && h !== 'home') setTimeout(() => go(h), still ? 0 : 1500); }
 window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'home'));
