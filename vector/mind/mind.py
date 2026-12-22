@@ -21,6 +21,7 @@ log = logging.getLogger("vector.mind")
 BRANCHES = ("School", "Projects", "People", "Plans", "Ideas", "Interests", "Watched and read", "Conversations")  # to start with; it can grow new ones
 MOST_BRANCHES = 16
 KEEP_PRUNED = 30  # days
+_ONLY_A_START = re.compile(r"You text each other\.$|A group chat you're in\.$|On your calendar \d+ times")  # known from a name alone, so anything read later is better
 YOU = "You"
 UNSORTED = "Files"  # where something goes until it has been read
 
@@ -200,7 +201,7 @@ class Mind:
                 self._hub(note.branch)
             if item.get("file") and not (note.file and Path(note.file).expanduser().exists()):
                 note.file = str(item["file"])  # it's new, or it was moved
-        if about and (not note.about or (len(about) > len(note.about) * 1.3 and note.kind != "me")):
+        if about and (not note.about or _ONLY_A_START.match(note.about) or (len(about) > len(note.about) * 1.3 and note.kind != "me")):
             note.about, note.about_from = about, source
         for f in facts:
             if same := next((g for g in note.facts if alike(f, g.text)), None):  # it already knows this, maybe in other words

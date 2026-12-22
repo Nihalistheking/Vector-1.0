@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Event, Lock, Thread
 
+from ..brain.base import BrainError
 from ..hands.mac import Trouble
 from .learn import take_in
 from .mind import Mind
@@ -137,6 +138,9 @@ class Reader:
                           "" if piece.own_dates else piece.day, kept)
             if got is not None:
                 self._replace(piece.id, kept)
+        except BrainError as e:  # it isn't this piece's fault, so it stays on the list for next time
+            log.info("Reading waits, because the local brain couldn't answer: %s", e)
+            return "stopped"
         except Exception:
             log.warning("One piece couldn't be understood", exc_info=True)
             return "failed"

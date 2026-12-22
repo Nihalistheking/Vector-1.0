@@ -153,3 +153,22 @@ def test_files_only_in_icloud_are_on_the_map_but_not_downloaded(home, tmp_path, 
     monkeypatch.setattr(sources, "IN_ICLOUD", 0xFFFFFFFF); os.chflags(home / "Documents/School/Gatsby essay.txt", stat.UF_NODUMP); opened = []; monkeypatch.setattr(files, "read", lambda p, n=0: opened.append(p) or "x " * 40)
     m = Mind(tmp_path / "b"); rested = []; r = Reader(m, tmp_path / "b", [MacFiles(home, lambda: False)], lambda *a: {"summary": "", "branch": "", "notes": []}, lambda: True, rest=lambda: rested.append(1)); r.read_for_a_while()
     assert m.get("Gatsby essay") and not any("Gatsby" in p for p in opened) and rested == [1]; assert r.read_for_a_while() == 0 and rested == [1], "nothing was read, so Qwen4 doesn't need to get ready again"
+
+
+def test_a_brain_that_is_down_doesnt_use_up_the_list(home, tmp_path):
+    from vector.brain.base import BrainError
+    def down(*a): raise BrainError("Qwen4 was closed.")
+    m = Mind(tmp_path / "b"); r = Reader(m, tmp_path / "b", [MacFiles(home, lambda: True)], down, lambda: True); assert r.read_for_a_while() == 0; waiting = len(r.waiting()); assert waiting > 3 and r.state()["done"] == 0
+    r._ask = lambda *a: {"summary": "", "branch": "School", "notes": []}; assert r.read_for_a_while() == waiting and r.waiting() == []
+
+
+def test_an_answer_that_ran_out_of_room_still_counts():
+    import json
+    from vector.brain.llama import _mend
+    whole = {"summary": "s", "branch": "School", "notes": [{"name": "A", "facts": ["x {y}"]}, {"name": "B", "facts": ["z"]}]}; said = json.dumps(whole)
+    assert _mend(said[:-8]) == {**whole, "notes": whole["notes"][:1]} and _mend('{"summary": "s", "notes": [') is None and _mend("") is None
+
+
+def test_what_a_name_alone_said_gives_way(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Priya", "kind": "person", "about": "You text each other."}, {"name": "Chess", "kind": "event", "branch": "Plans", "about": "On your calendar 12 times, mostly on Tuesdays."}], "texts")
+    m.learn([{"name": "Priya", "about": "A friend in biology."}, {"name": "Chess", "about": "The chess club."}], "mac"); assert (m.get("Priya").about, m.get("Priya").about_from, m.get("Chess").about) == ("A friend in biology.", "mac", "The chess club.")

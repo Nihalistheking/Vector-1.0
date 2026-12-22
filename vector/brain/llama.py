@@ -5,6 +5,7 @@ import http.client
 import json
 import logging
 import os
+import re
 import secrets
 import signal
 import socket
@@ -95,6 +96,16 @@ class _Server:
                 self.process.kill()
                 self.process.wait()
         (PIDS / str(self.process.pid)).unlink(missing_ok=True)
+
+
+def _mend(answer: str) -> dict | None:
+    """What can be saved of an answer that ran out of room in the middle of its last list: everything up to the last whole item."""
+    for end in [m.end() for m in re.finditer(r"\}", answer)][-40:][::-1]:
+        try:
+            return json.loads(answer[:end] + "]}")
+        except ValueError:
+            continue
+    return None
 
 
 class LlamaBrain(Brain):
@@ -245,7 +256,7 @@ class LlamaBrain(Brain):
         try:
             found = json.loads(answer)
         except ValueError:
-            return None
+            found = _mend(answer)
         return found if isinstance(found, dict) else None
 
     def reply(self, messages: list[dict], cancel: Event, effort: str | None = None, max_tokens: int = 1024, more: dict | None = None) -> Iterator[str]:
