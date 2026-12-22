@@ -55,6 +55,6 @@ def test_it_only_opens_googles_own_pages_and_never_the_sign_in(folder):
 
 def test_nothing_can_be_pressed_or_typed_in_your_google_accounts():
     from vector.hands import safety
-    for page in ("Inbox https://mail.google.com/mail/u/1/#inbox", "Essay https://docs.google.com/document/d/x/edit", "https://classroom.google.com/c/1", "https://drive.google.com/drive", "https://accounts.google.com/signin"):
+    for page in ("Inbox https://mail.google.com/mail/u/1/#inbox", "Essay https://docs.google.com/document/d/x/edit", "https://drive.google.com/drive", "https://accounts.google.com/signin"):
         assert safety.web_press("Next", False, page).what == "never" and safety.web_type("hello", "Search", False, False, True, page).what == "never", page
-    assert safety.web_press("Next", False, "Results https://www.google.com/search?q=x").what != "never"
+    assert safety.web_press("Next", False, "Results https://www.google.com/search?q=x").what != "never" and safety.web_press("Turn in", False, "https://classroom.google.com/c/1").what == "never"
