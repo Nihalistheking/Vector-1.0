@@ -35,6 +35,7 @@ def test_only_your_own_recent_words_are_kept(export, tmp_path):
     assert not any(w in mail for w in ("old words", "Big sale", "flu", "far too old", "Sent from my", "@"))
     assert "Robotics practice, at Room 12, Main St (repeats)" in pieces["googlecalendar"].text() and "Ancient" not in pieces["googlecalendar"].text()
     essay = pieces["takeoutdrive"]; assert essay.title == "Gatsby essay" and "green light" in essay.text() and len([p for p in t.pieces()]) == 3
+    assert [(s["name"], s["branch"]) for s in essay.seeds] == [("School", "School"), ("Gatsby essay", "School")] and essay.file == "https://drive.google.com/drive/search?q=Gatsby%20essay", "it's on the map straight away, and opens in Drive"
     assert t.add(export)["emails"] == 2 and len(list(t.pieces())) == 3, "dropping it twice changes nothing"; export.unlink(); assert [p.source for p in t.pieces()] == ["calendar", "mail"]
 
 

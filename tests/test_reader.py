@@ -49,11 +49,11 @@ def test_texts_with_people_but_not_deliveries(tmp_path):
                      "create table chat(ROWID integer primary key, display_name text, chat_identifier text); create table chat_message_join(chat_id integer, message_id integer); insert into handle values(1,'+1'),(2,'262966'); insert into chat values(1,'','+1'),(2,'','262966');")
     for n in range(200): db.execute("insert into message values(?,?,null,?,?,0,?)", (n + 1, f"words number {n}", int((t - 9000 + n) * 1e9), n % 2, 1 if n < 180 else 2)); db.execute("insert into chat_message_join values(?,?)", (1 if n < 180 else 2, n + 1))
     db.execute("update message set is_from_me = 0 where ROWID > 180"); db.commit()
-    look = lambda: list(YourTexts(Messages(p, {"+1": "Mom", "262966": "Amazon"}.get)).pieces()); parts = look(); assert len(parts) == 4 and all("between them and Mom" in x.what and x.source == "texts" and x.own_dates for x in parts) and "Mom: words number 0\nMe: words number 1" in parts[0].text() and parts[0].text().startswith(f"[{datetime.fromtimestamp(t - 9000 + APPLE_EPOCH):%A, %B} ")
+    look = lambda: list(YourTexts(Messages(p, {"+1": "Mom", "262966": "Amazon"}.get)).pieces()); parts = look(); assert len(parts) == 3 and all("between them and Mom" in x.what and x.source == "texts" and x.own_dates for x in parts) and "Mom: words number 0\nMe: words number 1" in parts[0].text() and parts[0].text().startswith(f"[{datetime.fromtimestamp(t - 9000 + APPLE_EPOCH):%A, %B} ")
     was = {x.id: x.stamp for x in parts}
     for n in range(300, 330): db.execute("insert into message values(?,?,null,?,1,0,1)", (n, f"later {n}", int((t - 5000 + n) * 1e9))); db.execute("insert into chat_message_join values(1,?)", (n,))
-    db.commit(); now = {x.id: x.stamp for x in look()}; assert [i for i in was if now.get(i) == was[i]] == list(was)[:3] and list(was)[3] in now and now[list(was)[3]] > was[list(was)[3]], "only the stretch that grew is read again"
-    db.execute("delete from message where ROWID <= 35"); db.execute("delete from chat_message_join where message_id <= 35"); db.commit(); later = {x.id: x.stamp for x in look()}; assert sum(later.get(i) == s for i, s in now.items()) >= 3, "and old ones going away doesn't start everything over"
+    db.commit(); now = {x.id: x.stamp for x in look()}; assert [i for i in was if now.get(i) == was[i]] == list(was)[:2] and list(was)[2] in now and now[list(was)[2]] > was[list(was)[2]], "only the stretch that grew is read again"
+    db.execute("delete from message where ROWID <= 35"); db.execute("delete from chat_message_join where message_id <= 35"); db.commit(); later = {x.id: x.stamp for x in look()}; assert sum(later.get(i) == s for i, s in now.items()) >= 1, "and old ones going away doesn't start everything over"
 
 
 def test_talks_skip_what_is_never_saved(tmp_path):
@@ -172,3 +172,9 @@ def test_an_answer_that_ran_out_of_room_still_counts():
 def test_what_a_name_alone_said_gives_way(tmp_path):
     m = Mind(tmp_path / "b"); m.learn([{"name": "Priya", "kind": "person", "about": "You text each other."}, {"name": "Chess", "kind": "event", "branch": "Plans", "about": "On your calendar 12 times, mostly on Tuesdays."}], "texts")
     m.learn([{"name": "Priya", "about": "A friend in biology."}, {"name": "Chess", "about": "The chess club."}], "mac"); assert (m.get("Priya").about, m.get("Priya").about_from, m.get("Chess").about) == ("A friend in biology.", "mac", "The chess club.")
+
+
+def test_people_you_know_are_read_before_groups_and_strangers(tmp_path):
+    talk = lambda who, group, n: (who, group, n, datetime(2026, 12, n), lambda: ["Me: hi"])
+    box = type("B", (), {"stretches": lambda self, days: iter([talk("Sam", "Lab group", 20), talk("Priya", "", 1), talk("Someone", "", 9), talk("Eli", "", 5)])})()
+    assert [p.stamp for p in Reader(Mind(tmp_path / "b"), tmp_path / "b", [YourTexts(box)], lambda *a: None, lambda: False).waiting()] == [datetime(2026, 12, n).timestamp() for n in (5, 1, 20, 9)]

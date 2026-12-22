@@ -18,10 +18,11 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from ..core.choices import read_file, save_file
 from ..hands import files
-from .sources import BORING, READS, Piece, hash_text, squeeze
+from .sources import BORING, PLAIN_FOLDERS, READS, Piece, _place, hash_text, squeeze
 from .taste import never, never_named
 
 log = logging.getLogger("vector.mind")
@@ -154,12 +155,24 @@ class Takeout:
                 continue
             for name, stamp in found:
                 file = Path(name)
-                yield Piece(f"takeout:{_name(path)}:{name}", stamp, f"A document in their Google Drive called “{file.stem}”, in the folder “{file.parent.name}”", lambda export=export, name=name: _words(export, name), source="drive", file="", title=file.stem)
+                yield Piece(f"takeout:{_name(path)}:{name}", stamp, f"A document in their Google Drive called “{file.stem}”, in the folder “{file.parent.name}”", lambda export=export, name=name: _words(export, name), source="drive", file=_in_drive(file.stem), title=file.stem, seeds=_seeds(file))
 
 
 def _worth(name: str, size: int) -> bool:
     p = Path(name)
     return name.startswith("Drive/") and p.suffix.lower() in READS and 60 < size < BIGGEST and not BORING.match(p.stem) and not never_named(p.stem) and not re.search(r"passwords?\b", p.name, re.I)
+
+
+def _in_drive(what: str) -> str:
+    return f"https://drive.google.com/drive/search?q={quote(what)}"
+
+
+def _seeds(file: Path) -> list[dict]:
+    """Its place on the map, going by its name and folder in Drive."""
+    branch, folder = _place(file, Path("/nowhere")), file.parent.name
+    kept = folder.lower() not in PLAIN_FOLDERS
+    return [*([{"name": folder, "kind": "topic", "branch": branch, "file": _in_drive(folder)}] if kept else []),
+            {"name": file.stem, "kind": "file", "branch": branch, "file": _in_drive(file.stem), "links": [folder] if kept else []}]
 
 
 def _name(path: Path) -> str:

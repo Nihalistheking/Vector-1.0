@@ -35,6 +35,7 @@ class Piece:
     file: str = ""
     title: str = ""
     own_dates: bool = False      # True when the words themselves say what day each part is from
+    later: bool = False          # True if everything else should be read first
     seeds: list[dict] = field(default_factory=list)  # notes it can start before it's even read, from names alone
 
     @property
@@ -46,7 +47,7 @@ _ROBOTS = re.compile(r"\b(robot\w*|ftc|frc|vex|lego league)\b", re.I)
 _AHEAD = re.compile(r"\b(intern\w*|resum[eé]|cover letter|college|application|scholarship|volunteer\w*|job)\b", re.I)
 _SCHOOLISH = re.compile(r"\b(school|class(?:es)?|homework|hw|essays?|english|maths?|algebra|geometry|(?:pre)?calc(?:ulus)?|stat(?:istic)?s|bio(?:logy)?|chem(?:istry)?|physics|science|history|gov(?:ernment)?|econ(?:omics)?|"
                         r"spanish|french|latin|lit(?:erature)?|labs?|study|worksheets?|units?|chapters?|quiz(?:zes)?|exams?|p?sat|act|ap|honou?rs|freshman|sophomore|junior|senior|\d+(?:th|st|nd|rd) grade|semester|syllabus|rubric|assignments?)\b", re.I)
-_PLAIN_FOLDERS = {"documents", "desktop", "downloads", "icloud drive", "google drive", "my drive", "onedrive", "dropbox", "new folder", "untitled folder", "misc", "stuff", "files", "other"}
+PLAIN_FOLDERS = {"drive", "documents", "desktop", "downloads", "icloud drive", "google drive", "my drive", "onedrive", "dropbox", "new folder", "untitled folder", "misc", "stuff", "files", "other"}
 
 
 def _place(path: Path, home: Path, code: bool = False) -> str:
@@ -57,7 +58,7 @@ def _place(path: Path, home: Path, code: bool = False) -> str:
 
 def _seeds(path: Path, home: Path, code: bool = False) -> list[dict]:
     branch, folder = _place(path, home, code), path.parent
-    kept = folder != home and folder.name.lower() not in _PLAIN_FOLDERS
+    kept = folder != home and folder.name.lower() not in PLAIN_FOLDERS
     return [*([{"name": folder.name, "kind": "topic", "branch": branch, "file": files.short(folder)}] if kept else []),
             {"name": path.name if code else path.stem, "kind": "project" if code else "file", "branch": branch, "file": files.short(path), "links": [folder.name] if kept else []}]
 
@@ -186,7 +187,8 @@ class YourTexts:
             where = f"a group chat called “{group}”" if group else f"texts between them and {who}"
             named = group or (who if who != "Someone" and re.search(r"[^\W\d_]", who) else "")
             seeds = [{"name": named, "kind": "topic" if group else "person", "branch": "People", "about": "A group chat you're in." if group else "You text each other."}] if named else []
-            yield Piece(f"texts:{first}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is. Lines in [brackets] say which day it was", lambda read=read: squeeze("\n".join(read())), source="texts", own_dates=True, seeds=seeds)
+            yield Piece(f"texts:{first}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is. Lines in [brackets] say which day it was", lambda read=read: squeeze("\n".join(read()), 8_000), source="texts", own_dates=True, seeds=seeds,
+                        later=bool(group) or not named)  # people you know first, then groups and numbers with no name
 
 
 class YourTalks:

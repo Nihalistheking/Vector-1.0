@@ -52,8 +52,8 @@ class Messages:
             self._last = top
         return [x for x in (self._entry(*r[1:]) for r in rows) if x["text"]]
 
-    def stretches(self, days: int, least: int = 25, most: int = 140):
-        """Your texts with each person or group, in stretches of about seventy: (who, group, the first one's number, when the last one was, a way to read it).
+    def stretches(self, days: int, least: int = 70, most: int = 200):
+        """Your texts with each person or group, in stretches of about 130: (who, group, the first one's number, when the last one was, a way to read it).
 
         Where a stretch ends depends only on the texts in it, so it's the same one next month, and nothing gets read twice."""
         since = (datetime.now().timestamp() - days * 86400 - APPLE_EPOCH) * 1e9
@@ -66,7 +66,7 @@ class Messages:
                     start, named = 0, self.name_for(who or "") or "Someone"
                     for i, (id, sent) in enumerate(texts):
                         n, end = i - start + 1, i == len(texts) - 1
-                        if n < most and not (n >= least and id % 50 == 0) and not end:
+                        if n < most and not (n >= least and id % 70 == 0) and not end:
                             continue
                         part, start = [x for x, _ in texts[start:i + 1]], i + 1
                         if sent > since and not (end and n < 12 and i >= n):  # a few new ones can wait until there are more

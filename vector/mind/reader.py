@@ -66,7 +66,7 @@ class Reader:
                 log.warning("Couldn't look through %s", type(source).__name__, exc_info=True)
                 continue
             new = [p for p in found if done.get(p.id) != p.stamp and not (p.title and self._mind.gone(p.title))]
-            lines.append(sorted(new, key=lambda p: -p.stamp))
+            lines.append(sorted(new, key=lambda p: (p.later, -p.stamp)))
         turn, longest = [], max(map(len, lines), default=0)
         for i in range(longest):
             turn += [line[i] for line in lines if i < len(line)]

@@ -14,11 +14,11 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 
-def checks() -> Iterator[tuple[str, bool, str]]:
-    """(what, whether it works, a few words) for each thing, as it finishes."""
+def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
+    """(what, whether it works, a few words) for each thing, as it finishes. `only` runs just the one with that name."""
     import AppKit as A
 
-    from .core import permissions
+    from .core import config, permissions
     from .hands import mac, safety, screen
     from .hands.day import Day
     from .hands.inbox import MESSAGES, WHATSAPP, Messages, WhatsApp
@@ -87,13 +87,20 @@ def checks() -> Iterator[tuple[str, bool, str]]:
     def seeing() -> tuple[bool, str]:
         return len(screen.picture(safety.BLOCKED_APPS)) > 5000, "Took a picture of the screen, then threw it away"
 
-    yield "Allowed", True, ", ".join(p["title"] for p in permissions.state() if p["on"])
-    yield attempt("Calendar and reminders", week)
-    yield attempt("Presses buttons", lambda: with_app("Calculator", "com.apple.calculator", sums))
-    yield attempt("Types", lambda: with_app("TextEdit", "com.apple.TextEdit", typing))
-    yield attempt("Sees your screen", seeing)
-    yield attempt("Reads texts", texts)
-    yield attempt("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))
+    def brain() -> tuple[bool, str]:
+        """What the second brain can reach. It only counts: nothing is opened, and nothing is saved."""
+        from .mind.sources import MacFiles, YourCalendar, YourTexts
+        start = time.monotonic()
+        files = sum(1 for _ in MacFiles(Path.home(), permissions.can_read_protected_files, (config.ROOT,)).pieces())
+        months, talks = sum(1 for _ in YourCalendar(Day()).pieces()), sum(1 for _ in YourTexts(Messages(MESSAGES)).pieces())
+        return files > 0, f"{files:,} files, {months} months of calendar and {talks:,} stretches of texts to read, found in {time.monotonic() - start:.1f} seconds"
+
+    if not only:
+        yield "Allowed", True, ", ".join(p["title"] for p in permissions.state() if p["on"])
+    for what, do in (("Calendar and reminders", week), ("Presses buttons", lambda: with_app("Calculator", "com.apple.calculator", sums)), ("Types", lambda: with_app("TextEdit", "com.apple.TextEdit", typing)),
+                     ("Sees your screen", seeing), ("Reads texts", texts), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
+        if only in ("", what):
+            yield attempt(what, do)
 
 
 def main() -> None:
@@ -102,7 +109,7 @@ def main() -> None:
     faulthandler.enable(open(f"{out}.stuck", "a"))
     found = []
     try:
-        for what, works, words in checks():
+        for what, works, words in checks(os.environ.get("VECTOR_SELFTEST_ONLY", "")):
             found.append({"what": what, "works": works, "words": words})
             out.write_text(json.dumps(found, indent=1))
         found.append({"what": "finished"})

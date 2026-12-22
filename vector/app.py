@@ -482,9 +482,11 @@ class VectorApp(F.NSObject):
         elif what == "mind_search":
             self.hud.hear("mind_hits", {"q": str(value)[:200], "ids": [n.name for n, s in self.mind.search(str(value)[:200], 30) if s > 1.5]})
         elif what == "mind_open" and (note := self.mind.get(str(value))):
-            target = note.file if note.file and Path(note.file).expanduser().exists() else str(self.mind.shelf.path(note))
-            threadedOpen = lambda: self.bus.send("caption", self.hands.now("open_file", path=target))
-            Thread(target=threadedOpen, daemon=True).start()
+            if note.file.startswith("https://drive.google.com/"):
+                A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(note.file))
+            else:
+                target = note.file if note.file and Path(note.file).expanduser().exists() else str(self.mind.shelf.path(note))
+                Thread(target=lambda: self.bus.send("caption", self.hands.now("open_file", path=target)), daemon=True).start()
         elif what == "mind_prune":
             self.mind.prune([str(v) for v in (value if isinstance(value, list) else [value])][:500])
             self.showMind()

@@ -17,6 +17,10 @@ SHAPE = {"type": "object", "required": ["summary", "branch", "notes"], "properti
         "name": {"type": "string", "maxLength": 70}, "kind": {"type": "string", "enum": ["person", "class", "project", "topic", "event", "note"]}, "branch": {"type": "string", "maxLength": 40},
         "about": _LINE, "facts": {"type": "array", "maxItems": 6, "items": _LINE}, "links": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 70}}}}}}}
 
+_NOTE = SHAPE["properties"]["notes"]["items"]
+SHORT = {"type": "object", "required": ["notes"], "properties": {"notes": {**SHAPE["properties"]["notes"], "items": {**_NOTE, "required": ["name", "kind", "branch", "about", "facts"],
+         "properties": {k: v for k, v in _NOTE["properties"].items() if k != "links"}}}}}  # for what isn't a document. Less to write makes it much faster, and links are found by name anyway
+
 HOW = f"""You keep a second brain for one person: short notes about their life, school, projects, people and interests, linked together. You'll get one thing from their Mac. Write down what they'd be glad to have a year from now.
 
 Call the person it belongs to “you”, never “the person” or “the user”.
@@ -55,10 +59,10 @@ def take_in(mind: Mind, ask: Callable[[list[dict], dict], dict | None], what: st
     """Reads one thing and saves what matters. Returns the notes it touched, or None if it was cut short.
 
     `when` is saved with each fact. `written` is shown to the brain, unless the words carry their own dates."""
-    found = ask(prompt(mind, what, text, written), SHAPE)
+    found = ask(prompt(mind, what, text, written), SHAPE if title else SHORT)
     if found is None:
         return None
     notes = [n for n in found.get("notes") or [] if isinstance(n, dict)]
-    if file and title:
+    if title:
         notes.append({"name": title, "kind": "file", "branch": found.get("branch", ""), "about": found.get("summary", ""), "file": file, "facts": [], "links": [n.get("name", "") for n in notes[:6]]})
     return mind.learn(notes, source, when, kept)
