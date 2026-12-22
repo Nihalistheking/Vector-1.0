@@ -1,0 +1,66 @@
+/* People. Ice blue throughout. Orange only when something is late or needs checking. */
+.part-people h3{font-size:14px;color:var(--soft);font-weight:500;margin:0}
+.part-people textarea,.part-people input[type=text]{width:100%;font-size:16px}
+.part-people textarea{display:block;padding:11px 12px;border:1px solid var(--line);border-radius:0;background:rgba(2,16,24,.72);color:inherit;font:inherit;font-size:16px;line-height:1.45;resize:vertical;-webkit-user-select:text;user-select:text}
+.part-people textarea:focus-visible{outline-offset:0}.part-people textarea::placeholder{color:#83adbd}
+.part-people blockquote{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.part-people form{display:flex;flex-direction:column;gap:9px}.part-people form label{color:var(--soft);font-size:14px}
+.people-main{background:linear-gradient(180deg,rgba(127,224,255,.52),rgba(63,178,220,.30));color:var(--hot);box-shadow:inset 0 0 0 1px var(--ice)}
+.people-quiet{background:none;box-shadow:none;color:var(--soft)}.people-quiet:hover{background:none;color:var(--hot)}
+.people-acts{display:flex;flex-wrap:wrap;gap:8px}
+
+/* Who's waiting on the left, with promises and everyone beside it */
+@media (min-width:981px){.part-people{grid-template-rows:auto minmax(0,1fr)}.part-people>.panel:first-child{grid-row:span 2}}
+
+/* A person you can open */
+.people-head{display:flex;justify-content:space-between;gap:14px;width:100%;min-height:52px;padding:8px 0;text-align:left;background:none!important;box-shadow:none;clip-path:none}
+.people-head>span:first-child{display:grid;gap:1px;min-width:0;align-content:center}.people-head strong{font-size:16px;color:var(--ink)}.people-head:hover strong{color:var(--hot)}
+.people-side{display:grid;flex:none;text-align:right;font-size:14px;align-content:center}
+.people-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.people-wait+.people-wait,.people-one+.people-one{border-top:1px solid var(--faint);padding-top:4px}
+.people-wait.on .people-head strong{color:var(--hot);font-size:20px;font-weight:400}
+.people-open{display:flex;flex-direction:column;gap:12px;padding:4px 0 12px}
+.people-quote{padding:2px 0 2px 14px;border-left:2px solid var(--ice);font-size:17px;line-height:1.4;max-height:220px;overflow:auto}
+.people-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.people-ask span{margin-right:6px}
+.people-line{flex-direction:row!important}.people-line input{flex:1}.people-line button{flex:none}
+
+/* Three really different answers */
+.people-replies{display:grid;gap:6px}
+.people-replies button{display:flex;gap:12px;align-items:baseline;min-height:44px;padding:10px 14px;text-align:left;background:rgba(60,180,220,.08)}
+.people-replies button span{white-space:pre-wrap;overflow-wrap:anywhere}.people-replies b{color:var(--ice);font-weight:400;font-variant-numeric:tabular-nums}
+.people-replies button:hover{background:rgba(110,215,250,.20)}.people-replies [aria-pressed=true]{background:rgba(110,215,250,.26);box-shadow:inset 0 0 0 1px var(--ice);color:var(--hot)}
+
+.people-two{display:grid;gap:4px}.people-two+.people-two{margin-top:12px}
+.people-promise{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;min-height:52px}.people-promise>span:nth-child(2){display:grid}.people-promise>span:last-child{font-size:14px}
+.people-tick{width:44px;min-height:44px;padding:0;background:none!important;box-shadow:none;clip-path:none;display:grid;place-items:center start}
+.people-tick::before{content:"";width:20px;height:20px;border:1.5px solid var(--mid);border-radius:50%}.people-tick:hover::before{border-color:var(--ice);background:rgba(127,224,255,.35)}
+.people-list{max-height:520px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--mid) transparent;padding-right:6px}
+.people-one.on{padding-bottom:12px}.people-one dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:4px 0 12px}.people-one dt{color:var(--soft)}.people-one dd{margin:0}
+
+.people-lines{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:16px}
+.people-style{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px 34px}.people-style>div{display:flex;flex-direction:column;gap:10px}
+.people-pieces{display:grid;gap:14px}.people-pieces figure{margin:0;display:grid;gap:4px}.people-pieces blockquote{padding-left:14px;border-left:2px solid var(--line);max-height:170px;overflow:auto}
+.people-pieces figcaption{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;padding-left:16px}.people-pieces .slight,.part-people .row .slight{margin:0;flex:none}
+
+/* The professor list moves from left to right */
+.part-people .people-find{flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:12px}.people-find label{display:grid;gap:4px}.people-find label:first-child{width:86px}.people-find label:nth-child(2){flex:1 1 220px}
+.people-track{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:8px}
+.people-track section{display:flex;flex-direction:column;gap:8px;position:relative}
+.people-track h3{display:grid;grid-template-columns:1fr auto;gap:10px 8px;color:var(--soft)}.people-track .has h3{color:var(--hot)}
+.people-track h3 i{grid-column:1/-1;height:9px;background:radial-gradient(circle at 4.5px 50%,var(--mid) 0 3.5px,transparent 4px),linear-gradient(var(--line),var(--line)) 14px 50%/calc(100% - 10px) 1px no-repeat}
+.people-track .has i{background:radial-gradient(circle at 4.5px 50%,var(--hot) 0 4px,transparent 4.6px),linear-gradient(90deg,var(--ice),var(--line)) 14px 50%/calc(100% - 10px) 1px no-repeat}.people-track section:last-child i{background-size:auto,0 0}
+.people-chip{display:grid;gap:1px;padding:10px 12px;text-align:left;width:100%}.people-chip strong{font-weight:500}.people-chip span{font-size:14px}.people-near{color:var(--ice)}
+.people-chip[aria-pressed=true]{background:rgba(110,215,250,.30);box-shadow:inset 0 0 0 1px var(--ice)}
+.people-prof{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px 34px;padding:16px 0 6px;border-top:1px solid var(--line);margin-top:6px}
+.people-prof>div{display:flex;flex-direction:column;gap:9px}.people-prof h3{font-size:19px;font-weight:400;color:var(--hot)}
+.people-fact{display:grid;gap:0}.part-people .people-link{justify-self:start;margin:0;color:var(--ice);min-height:30px}.part-people .people-link:hover{color:var(--hot)}
+.people-mail{padding:12px 14px;background:rgba(2,16,24,.6);max-height:320px;overflow:auto}
+.people-setup{border-top:1px solid var(--faint);padding-top:6px}.people-setup summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;color:var(--soft);list-style:none}.people-setup summary::-webkit-details-marker{display:none}
+.people-setup summary::before{content:"";width:7px;height:7px;border:solid var(--ice);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .2s}.people-setup[open] summary::before{transform:rotate(45deg)}.people-setup summary:hover{color:var(--hot)}
+.people-setup label{display:grid;gap:4px}.people-setup form{max-width:640px}.people-setup form button{align-self:flex-start}
+
+@media (max-width:760px){
+  .people-track{grid-template-columns:1fr;gap:14px}.people-track section:not(.has){display:none}.people-track h3 i{display:none}
+  .people-list{max-height:none}.people-find button{flex:1}
+}
+@media (max-width:600px){.people-side{max-width:96px}.people-pieces figcaption{align-items:flex-start;flex-direction:column;gap:0}}
