@@ -62,7 +62,7 @@ def test_due_dates_and_the_screen():
     assert [d["what"] for d in v["due"]] == ["Lab report", "Reading quiz, ch 4"], "the lab report is only listed once" 
     assert v["due"][0]["when"] == "Tomorrow" and v["due"][0]["soon"] and v["tests"][v["test"]]["name"] == "Chemistry" and "1.6" not in str(v["noticed"])
     words = s.in_words(courses, cal, TODAY); assert "Chemistry: 88.4% B+ (recent:" in words and "93 for 90%" in words and "Due: Lab report tomorrow" in words
-    with pytest.raises(s.SchoolTrouble, match="isn't a calendar"): s.fetch_calendar("https://x.example.org", TODAY, lambda url: "<html>")
+    with pytest.raises(s.SchoolTrouble, match="not a calendar"): s.fetch_calendar("https://x.example.org", TODAY, lambda url: "<html>")
 
 
 def test_it_can_only_read(): assert not [n for n in dir(s) if any(w in n.lower() for w in ("submit", "upload", "post", "hand_in"))]
@@ -118,3 +118,18 @@ def test_older_servers_still_work_and_a_wrong_password_is_only_sent_once():
     assert len(asked) == 1, "so a wrong password can't count twice against you"
     fetch, asked = only("nowhere", "")
     with pytest.raises(s.SchoolTrouble, match="not there"): s.StudentVue("a.example.org", "u", "p", fetch).courses()
+
+
+def test_a_schoology_link_is_checked_when_you_paste_it():
+    good = "https://app.schoology.com/calendar/feed/ical/1700000000/0123abcd/ical.ics"
+    for typed in (good, good.replace("https", "webcal"), f"  <{good}> ", good.replace("https", "http")): assert s.tidy_link(typed) == good
+    for typed in ("https://app.schoology.com/calendar", "https://myschool.schoology.com/home", "hello", "", "webcal://", "https://app.schoology.com/login?x=1"):
+        with pytest.raises(s.SchoolTrouble, match="copy the link with “ical” in it"): s.tidy_link(typed)
+
+
+def test_a_calendar_link_may_move_within_its_own_site_only():
+    import urllib.request
+    go = lambda handler, to: handler().redirect_request(urllib.request.Request("https://app.schoology.com/calendar/feed/ical/1"), None, 302, "", {}, to)
+    assert go(s._SameSite, "https://myschool.schoology.com/calendar/feed/ical/1").full_url.startswith("https://myschool.")
+    for handler, to in ((s._SameSite, "https://evil.com/x"), (s._SameSite, "http://app.schoology.com/x"), (s._SameSite, "https://schoology.com.evil.com/x"), (s._SameHost, "https://myschool.schoology.com/x")):
+        with pytest.raises(s.SchoolTrouble): go(handler, to)

@@ -56,10 +56,19 @@ class _SameHost(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _fetch(url: str, body: bytes | None = None, headers: dict | None = None, context: ssl.SSLContext | None = None) -> str:
+class _SameSite(urllib.request.HTTPRedirectHandler):
+    """For a private calendar link, which has no password to protect: the site may pass it between its own addresses, but nowhere else."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        site = lambda url: ".".join((urlparse(url).hostname or "").split(".")[-2:])
+        if site(newurl) != site(req.full_url) or not newurl.startswith("https://"):
+            raise SchoolTrouble("The calendar link sent me to another site, so I stopped.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _fetch(url: str, body: bytes | None = None, headers: dict | None = None, context: ssl.SSLContext | None = None, follow=_SameHost) -> str:
     if not url.startswith("https://"):
         raise SchoolTrouble("That address isn't secure, so I won't use it.")
-    opener = urllib.request.build_opener(_SameHost, urllib.request.HTTPSHandler(context=context))
+    opener = urllib.request.build_opener(follow, urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(urllib.request.Request(url, body, {"User-Agent": "Vector", **(headers or {})}), timeout=25) as r:
             return r.read(LIMIT).decode("utf-8", "replace")
@@ -277,11 +286,22 @@ def _moment(key: str, value: str) -> date | None:
     return when.astimezone().date() if when.tzinfo else when.date()
 
 
-def fetch_calendar(link: str, today: date, fetch=_fetch) -> list[Work]:
-    link = re.sub(r"^webcal://", "https://", link.strip())
-    text = fetch(link)
+WHERE_THE_LINK_IS = "On Schoology's Calendar page, press the iCal button at the bottom, turn on sharing, and copy the link with “ical” in it. Your calendar needs at least one thing on it."
+
+
+def tidy_link(typed: str) -> str:
+    """Checks a pasted calendar link before it's saved, so a wrong one is caught while you're still on the page."""
+    link = re.sub(r"^webcals?://", "https://", typed.strip().strip("<>\"'"), flags=re.I)
+    link = re.sub(r"^http://", "https://", link, flags=re.I)
+    if not re.match(r"https://[\w.-]+\.[a-z]{2,}/\S+$", link, re.I) or not re.search(r"ical|\.ics\b", urlparse(link).path + urlparse(link).query, re.I):
+        raise SchoolTrouble(f"That isn't the calendar link. {WHERE_THE_LINK_IS}")
+    return link
+
+
+def fetch_calendar(link: str, today: date, fetch=lambda url: _fetch(url, follow=_SameSite)) -> list[Work]:
+    text = fetch(re.sub(r"^webcals?://", "https://", link.strip()))
     if "BEGIN:VCALENDAR" not in text:
-        raise SchoolTrouble("That link isn't a calendar. Copy it again from Schoology's calendar page.")
+        raise SchoolTrouble(f"That link opened a web page, not a calendar. {WHERE_THE_LINK_IS}")
     return read_calendar(text, today)
 
 

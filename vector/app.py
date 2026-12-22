@@ -275,7 +275,11 @@ class VectorApp(F.NSObject):
         try:
             if "address" in typed:
                 typed["address"] = school.tidy_address(typed["address"])
+            else:
+                typed["link"] = school.tidy_link(typed["link"])
         except school.SchoolTrouble as e:
+            self.schoolSays[which] = str(e)
+            self.hud.hear("school_says", dict(self.schoolSays))
             self.hud.hear("caption", str(e))
             return
         if keychain.save(which, typed):
