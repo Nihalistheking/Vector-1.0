@@ -64,7 +64,7 @@ class VectorApp(F.NSObject):
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
-        for topic in ("caption", "heard", "said", "mode"):
+        for topic in ("caption", "heard", "said", "voice", "progress", "mode"):
             self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
         self.keys = Hotkeys(KeyLogic(s["keys"]["talk"], s["keys"]["stop"], self.session.talk_down, self.session.talk_up,
                                      self.session.talk_abort, self.session.stop))

@@ -12,6 +12,7 @@ from threading import Event, Lock, Thread, Timer
 
 from ..brain.base import BrainError
 from ..ears.base import SAMPLE_RATE
+from ..voice.base import SAMPLE_RATE as VOICE_RATE
 from .bus import Bus
 from .text import Sentences, speakable, without_working
 
@@ -28,9 +29,10 @@ Everything you write is read aloud, so:
 
 You run on this Mac. You remember everything said earlier in this conversation, so use it freely when asked.
 
-In this version you can only talk. You can't yet open apps, play music, see the screen, browse the web, read email or calendars, check grades, set reminders or write to files. If asked for one of those, say briefly that you can't do it yet. Never claim you did something on the computer. If you are unsure of a fact, say so.
+In this version you can only talk. You can't yet open apps, play music, see the screen, browse the web, read email or calendars, check grades, set reminders or write to files. If asked for one of those, say briefly that you can't do it yet. Never claim you did something on the computer. If you are unsure of a fact, say so."""
 
-If a question involves any maths, science calculation or logic, always work it out first in brief notes inside <work> and </work>, even if it looks easy: name the rule or formula, then do each step. The user never hears the notes. After </work>, give only the spoken answer, in words. For example:
+# Only for brains that can't think privately first. Without it, small models get easy maths wrong.
+WORK_IT_OUT = """If a question involves any maths, science calculation or logic, always work it out first in brief notes inside <work> and </work>, even if it looks easy: name the rule or formula, then do each step. The user never hears the notes. After </work>, give only the spoken answer, in words. For example:
 <work>Power rule: the integral of x^n is x^(n+1)/(n+1). For x^3 that is x^4/4 + C.</work>The integral of x cubed is x to the fourth over four, plus a constant.
 For everything else, answer straight away without <work>."""
 
@@ -132,7 +134,9 @@ class Session:
         brain = Thread(target=self._load_brain, daemon=True)
         brain.start()
         self.voice.start()
+        self.bus.send("progress", "voice")
         self.ears.start()
+        self.bus.send("progress", "ears")
         if self.fill_after:
             self._fillers = {words: self.voice.speak(words) for words in FILLERS}
         brain.join()
@@ -150,6 +154,7 @@ class Session:
             self._brain_problem = None
             self.brains.start()
             self._prepare()
+            self.bus.send("progress", "brain")
         except Exception as e:
             log.exception("The brain didn't start")
             self._brain_problem = str(e)
@@ -361,6 +366,7 @@ class Session:
                         said.append(words)
                 if not turn.cancel.is_set():
                     self._set(SPEAKING)
+                    self.bus.send("voice", round(len(audio) / VOICE_RATE, 2))  # so words can light up as they're said
                     self.bus.send("caption", words)
                     if said is not None and words not in self._fillers:
                         self.bus.send("said", words)
@@ -378,7 +384,8 @@ class Session:
         today = datetime.now().strftime("%A, %B %-d, %Y")
         name = (f"Now and then, call the user {self.call_you}." if self.call_you else
                 "Never call the user sir, madam or any other title.")
-        return {"role": "system", "content": f"{PERSONA}\n\n{name}\n\nToday is {today}. Each message starts with the time it was said; "
+        persona = f"{PERSONA}\n\n{WORK_IT_OUT}" if getattr(self.brains.brain, "shows_working", True) else PERSONA
+        return {"role": "system", "content": f"{persona}\n\n{name}\n\nToday is {today}. Each message starts with the time it was said; "
                                              "use it only if asked about the time."}
 
     def _remember(self, asked: str, answered: str, cut_off: bool) -> None:
