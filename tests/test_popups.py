@@ -83,5 +83,12 @@ def test_new_headphones_are_picked_up_once_they_settle(monkeypatch):
 
 
 def test_a_stronger_voice_never_clips():
-    t = np.linspace(0, 1, 24000); quiet = (.2 * np.sin(2 * np.pi * 180 * t)).astype(np.float32); assert np.allclose(louder(quiet.copy()), quiet * 1.7, atol=1e-6)
-    loud = louder((.95 * np.sin(2 * np.pi * 180 * t)).astype(np.float32)); assert .9 < np.abs(loud).max() < 1
+    t = np.linspace(0, 1, 24000); quiet = (.2 * np.sin(2 * np.pi * 180 * t)).astype(np.float32); assert np.allclose(louder(quiet.copy())[200:-200], (quiet * 1.7)[200:-200], atol=1e-4) and louder(quiet.copy())[0] == 0, "turned up, with a soft start"
+    loud = louder((.95 * np.sin(2 * np.pi * 180 * t)).astype(np.float32)); assert .85 < np.abs(loud).max() < .901
+
+
+def test_a_sentence_says_when_its_heard_and_stops_at_once():
+    import time
+    from vector.voice.player import Player
+    p, began = Player(), []; one = np.ones(2400, dtype=np.float32) * .1; p.play(one, lambda: began.append("one")); p.play(one, lambda: began.append("two")); time.sleep(.06); assert began == ["one"] and .05 < p.level < .2; p.wait(); assert began == ["one", "two"] and p.level == 0
+    p.play(np.ones(24000, dtype=np.float32), lambda: began.append("long")); p.play(one, lambda: began.append("never")); time.sleep(.05); t = time.monotonic(); p.silence(); p.wait(); assert time.monotonic() - t < .1; time.sleep(.1); assert "never" not in began and p.level == 0

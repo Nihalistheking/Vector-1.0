@@ -56,7 +56,8 @@ class Stage:
     def __init__(self):
         self.state, self.events, self.player = "speaking", [], Player()
         self.ears = Ears(self.player.played)
-        self.player._open = lambda: setattr(self.player, "_stream", None)
+        self.quietly = None  # what plays in your headphones, so the microphone never hears it
+        self.player.play = lambda sound, *_: setattr(self, "quietly", sound)
         self.wake = Wake(self.ears, self.woke, lambda sound: self.events.append("asked"), busy=lambda: self.state in ("speaking", "key"),
                          speaking=lambda: self.state == "speaking", stopped=self.stopped, player=self.player)
         self.wake._talking = self.loud = Loud()
@@ -69,14 +70,16 @@ class Stage:
         """`says` is Vector's sound, and `you` is yours, starting `at`."""
         mic = np.zeros(int(seconds * 16000) // FRAME * FRAME, dtype=np.float32)
         if says is not None:
-            self.player.play(says); heard = in_the_room(says)[:len(mic)]; mic[:len(heard)] += heard
+            heard = in_the_room(says)[:len(mic)]; mic[:len(heard)] += heard
         if you is not None:
             i = int(at * 16000); mic[i:i + len(you)] += you[:len(mic) - i]
         mic += np.random.default_rng(1).standard_normal(len(mic)).astype(np.float32) * .0005
-        out = np.zeros((FRAME * 3 // 2, 1), dtype=np.float32)
+        out = np.zeros(len(mic) * 3 // 2 + FRAME, dtype=np.float32)  # what comes out of the speakers, at their own rate
+        if (plays := says if says is not None else self.quietly) is not None:
+            out[:min(len(plays), len(out))] = plays[:len(out)]
         for i in range(0, len(mic), FRAME):
             when = START + (self.at + i) / 16000
-            self.player._fill(out, len(out), times(when), None)
+            self.player.played.add(out[i * 3 // 2:(i + FRAME) * 3 // 2], when)
             if before: before(i / 16000)
             self.wake.feed(mic[i:i + FRAME], when)
         self.at += len(mic)

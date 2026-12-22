@@ -10,6 +10,7 @@ import os
 import subprocess
 import time
 import traceback
+from threading import Event, Thread
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -103,8 +104,11 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
             time.sleep(.6)
             before = len(heard)
             player = Player()
+            busy = Event()
+            Thread(target=keep_busy, args=(busy,), daemon=True).start()  # a voice that only works when nothing else is going on isn't good enough
             player.play(said)
             player.wait()
+            busy.set()
             time.sleep(.5)
             player.close()
         room, talk = np.concatenate(heard[:before]), np.concatenate(heard[before:])
@@ -114,8 +118,15 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
         across = np.fft.irfft(a * np.conj(b) / (np.abs(a * b) + 1e-9), n)[:12_000]  # how well they line up, up to three quarters of a second late
         match = float(across.max() / (across.std() + 1e-12))
         louder = 20 * np.log10((np.sqrt(np.mean(talk ** 2)) + 1e-9) / (np.sqrt(np.mean(room ** 2)) + 1e-9))
-        found = match > 9
-        return found, f"Said a line through {now.name} at {round(100 * (now.volume or 0))}% and {'heard it back' if found else 'did not hear it back'} (match {match:.0f}, {louder:+.0f} dB, {across.argmax() / 16:.0f} ms)"
+        found, late = match > 9, int(across.argmax())
+        loud = lambda x: np.sqrt(np.mean(x[:len(x) // 160 * 160].reshape(-1, 160) ** 2, axis=1))  # a hundredth of a second at a time
+        spoken, back = loud(want), loud(talk[late:late + len(want)])
+        n = min(len(spoken), len(back))
+        steady = np.array([spoken[max(0, i - 1):i + 2].min() for i in range(n)]) > .05  # moments when it was clearly talking
+        usual = np.median(back[:n][steady] / spoken[:n][steady]) if steady.any() else 1
+        gaps = int((back[:n][steady] < .12 * usual * spoken[:n][steady]).sum())
+        found = found and gaps <= steady.sum() * .01
+        return found, f"{gaps} gaps in {steady.sum()} moments of speech. Said a line through {now.name} at {round(100 * (now.volume or 0))}% and {'heard it back' if found else 'did not hear it back'} (match {match:.0f}, {louder:+.0f} dB, {across.argmax() / 16:.0f} ms)"
 
     def at_start() -> tuple[bool, str]:
         """Whether macOS will open Vector when it starts. It only looks."""
@@ -137,6 +148,13 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
                      ("Sees your screen", seeing), ("Reads texts", texts), ("Voice", voice), ("Opens with your Mac", at_start), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
         if only in ("", what):
             yield attempt(what, do)
+
+
+def keep_busy(stop) -> None:
+    """The kind of work that used to make the voice crackle."""
+    from .mind.taste import never
+    while not stop.is_set():
+        never("Priya said the poster is due Friday and we should meet at five in the library with the data. " * 6)
 
 
 def main() -> None:

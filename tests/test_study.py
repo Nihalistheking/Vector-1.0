@@ -134,7 +134,7 @@ def test_a_spoken_quiz_from_start_to_stop(study, host):
 
     host.answers = [{"right": False, "why": "Dividing isn't for making energy."}]
     line = study.reply("to make energy")
-    assert line.startswith("Not quite, it's to grow and to replace damaged cells: Dividing isn't for making energy.")
+    assert line.startswith("Not quite, it's to grow and to replace damaged cells. Dividing isn't for making energy.")
     assert "go round again" in line and len(study.quiz["missed"]) == 1
 
     skipped = study.answer("skip")

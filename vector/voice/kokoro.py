@@ -8,12 +8,22 @@ from ..core.mlx_thread import mlx_thread
 from .base import SAMPLE_RATE, Voice
 
 
-def louder(audio: np.ndarray, by: float = 1.7) -> np.ndarray:
-    """Brings a voice up to about the loudness of music and videos. Quiet parts are simply turned up, and only the peaks are rounded off."""
-    x = audio * by
-    over = np.abs(x) > .6
-    x[over] = np.sign(x[over]) * (.6 + .38 * np.tanh((np.abs(x[over]) - .6) / .38))
-    return x
+def louder(audio: np.ndarray, by: float = 1.7, top: float = .9) -> np.ndarray:
+    """Brings a voice up to about the loudness of music and videos. The volume dips smoothly for a moment around each peak, so the sound itself
+    is never bent, and each sentence starts and ends softly, so there are no clicks."""
+    if not len(audio):
+        return audio
+    reach = 144  # six thousandths of a second either way
+    around = np.lib.stride_tricks.sliding_window_view(np.pad(np.abs(audio), reach), 2 * reach + 1).max(axis=1)
+    gain = np.minimum(by, top / np.maximum(around, 1e-6))
+    smooth = np.hanning(2 * reach + 3)[1:-1]
+    gain = np.convolve(np.pad(gain, reach, mode="edge"), smooth / smooth.sum(), mode="valid")
+    out = (audio * gain).astype(np.float32)
+    n = min(len(out) // 2, 120)
+    if n:
+        out[:n] *= np.linspace(0, 1, n, dtype=np.float32)
+        out[-n:] *= np.linspace(1, 0, n, dtype=np.float32)
+    return np.clip(out, -1.0, 1.0)
 
 
 class KokoroVoice(Voice):

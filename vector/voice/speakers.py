@@ -93,11 +93,9 @@ def set_volume(level: float) -> bool:
     return _core.AudioObjectSetPropertyData(out, ctypes.byref(_Where(_code("vmvc"), sides, 0)), 0, None, 4, ctypes.byref(loud)) == 0
 
 
-def for_library() -> int | None:
-    """Those same speakers, the way the sound library counts them. None means whatever the Mac is using."""
-    import sounddevice as sd
-    name = _name(_device())
-    return next((i for i, d in enumerate(sd.query_devices()) if d["max_output_channels"] > 0 and d["name"] == name), None)
+def uid() -> int | None:
+    """macOS's own name for those speakers, for opening them. None means whatever the Mac is using. Kept for good, because the player holds on to it."""
+    return _ask(_device(), "uid ", kind=ctypes.c_void_p) if _where == "mac" else None
 
 
 def speakers() -> Speakers:

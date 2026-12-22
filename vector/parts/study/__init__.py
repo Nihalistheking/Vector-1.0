@@ -59,6 +59,12 @@ def _plain(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s:/.?=&+^-]", "", re.sub(r"[,!]", " ", text)).split()).rstrip(".?")
 
 
+def _reason(why: str) -> str:
+    """The explanation as a sentence of its own, without a second "wrong, because" in front of it."""
+    why = re.sub(r"^(?:that's |it's |this is )?(?:wrong|incorrect|not quite|not right|no|right|correct)\b[,.:;]?\s*(?:because\s+|since\s+)?", "", why.strip(), flags=re.I).rstrip(".?! ")
+    return f". {why[:1].upper()}{why[1:]}" if why else ""
+
+
 def _lower_first(line: str) -> str:
     return line[0].lower() + line[1:] if re.match(r"(?:To|The|A|An|It|Its|They|This|That|These|Those|Because|Each|Both|You|Your|In|When|Only)\b", line) else line
 
@@ -238,7 +244,7 @@ class Study(Part):
             return f"I couldn't check that one, so it doesn't count; the answer is {answer}."
         if right:
             return ended(f"Right, {_lower_first(why)}" if why else "Right")
-        return ended(f"Not quite, it's {answer}" + (f": {_lower_first(why)}" if why else ""))
+        return ended(f"Not quite, it's {_lower_first(answer)}" + _reason(why))
 
     def _record(self, right: bool | None, why: str, shown: str = "") -> str:
         """Writes down how it went, moves on, and returns the verdict and the next question."""
@@ -292,7 +298,7 @@ class Study(Part):
                 line = f"Skipped. {self._next()}"
             else:  # “I don't know”
                 why = item["why"].splitlines()[0] if item["why"] and item["kind"] != "worked" else ""
-                line = self._record(False, "", ended(f"It's {spoken(item['a']).rstrip('.?!')}" + (f": {_lower_first(spoken(why).rstrip('.?!'))}" if why else "")))
+                line = self._record(False, "", ended(f"It's {_lower_first(spoken(item['a']).rstrip('.?!'))}" + _reason(spoken(why))))
         self._changed()
         return line
 

@@ -71,7 +71,7 @@ def main():
         turn(lambda: session.ask("Open Spotify and play some music."), "honesty")
         session.ask("Tell me a long story about a lighthouse, at least ten sentences."); until("speaking"); time.sleep(1)
         t = time.monotonic(); session.stop()
-        while session.player._queue: time.sleep(0.001)
+        session.player.wait()
         print(f"\nstop: silent after {(time.monotonic() - t) * 1000:.0f} ms, state reached: {until('stopped', 2)}")
         time.sleep(1); print("still stopped a second later:", session.state == "stopped")
         turn(lambda: session.ask("Are you still there?"), "after stop")
