@@ -103,3 +103,8 @@ def test_coding_stays_inside_the_project(tmp_path, monkeypatch):
     b = lambda command: coding("Bash", {"command": command}, str(p), p).what
     assert b("ls -la") == s.GO and b("git diff") == s.GO and b("python3 a.py") == s.ASK and b("cat ~/.ssh/id_rsa") == s.ASK and b("cat ../x") == s.ASK and b("cat $HOME/x") == s.ASK and b("rm a.py") == s.NEVER and b(f"cat {p}/a.py") == s.GO
     assert coding_step("Edit", {"file_path": "/x/Auto.java"}) == "Changing Auto.java"
+
+
+def test_it_never_remembers_secrets():
+    for fact in ("my password is hunter2", "My locker PIN is 4432", "card 4242 4242 4242 4242", "the wifi password is robots"): assert s.remember(fact).what == s.NEVER, fact
+    for fact in ("I play trumpet", "Robotics is on Mondays", "Prefers short answers", "I pin my notes to the wall"[:0] or "My locker is number 212"): assert s.remember(fact), fact

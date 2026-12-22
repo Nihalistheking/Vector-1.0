@@ -224,3 +224,9 @@ def test_answering_yes_does_not_end_the_job(v):
     until(lambda: got == [True] and v.s.state == session.IDLE); assert v.voice.lines == ["Let me see.", "Send it?", "Sent."]
     v.s.ask("again"); until(lambda: a.waiting); v.s.ask("no"); until(lambda: got == [True, False] and v.s.state == session.IDLE); assert "Left it." in v.voice.lines
     v.s.ask("again"); until(lambda: a.waiting); v.s.stop(); until(lambda: got == [True, False, False] and v.s.state == session.STOPPED)
+
+
+def test_a_timer_waits_for_a_gap_instead_of_being_lost(v):
+    v.s.gap = .05; v.s.ask("long story"); until(lambda: v.s.state == "speaking"); v.s.announce("Your timer is done."); time.sleep(.2)
+    assert "Your timer is done." not in v.voice.lines, "it never talks over a conversation"
+    v.player.auto = True; v.player.free.set(); until(lambda: "Your timer is done." in v.voice.lines, 3)

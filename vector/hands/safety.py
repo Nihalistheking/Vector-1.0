@@ -94,6 +94,12 @@ def type_text(text: str, field: str = "", secure: bool = False, app: str = "", p
     return OK
 
 
+def remember(fact: str) -> Verdict:
+    if _SECRET.search(fact) or looks_secret(fact):
+        return Verdict(NEVER, "I don't keep passwords, codes or card details")
+    return OK
+
+
 def keys(combo: str, app: str = "", place: str = "") -> Verdict:
     parts = set(combo.lower().replace("command", "cmd").replace("backspace", "delete").replace("enter", "return").replace("option", "alt").split("+"))
     where = f"{app} {place}"

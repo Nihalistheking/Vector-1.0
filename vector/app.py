@@ -105,7 +105,7 @@ class VectorApp(F.NSObject):
                                lambda: "\n".join(self.dropped[1]) if time.monotonic() - self.dropped[0] < 900 else "")
         self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
         self.hands = Hands(self.approvals, self.day, self.timers, self.notebook, report=lambda step: self.bus.send("step", step),
-                           did=lambda entry: AppHelper.callAfter(self.hud.hear, "did", entry))
+                           did=self.didSomething)
         self.routines, self.reminded = Routines(config.DATA / "routines.json"), set()
         self.hud.hear("routines", self.routines.all)
         names = Names()
@@ -161,8 +161,8 @@ class VectorApp(F.NSObject):
             self.chime("open")
             self.showClaude()
             self.setWake()
-        elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?"):
-            self.wake.listen_now()
+        elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?") and "released" in self.session.last_turn.marks:
+            self.wake.listen_now()  # it asked you something, rather than reading out someone's text
 
     @objc.python_method
     def showClaude(self) -> None:
@@ -291,6 +291,14 @@ class VectorApp(F.NSObject):
         Thread(target=go, name="school", daemon=True).start()
 
     @objc.python_method
+    def didSomething(self, entry: dict) -> None:
+        AppHelper.callAfter(self.hud.hear, "did", entry)
+        if entry["how"] == "done" and entry["what"] in ("add_reminder", "add_event"):
+            AppHelper.callAfter(self.readDay)
+        elif entry["how"] == "done" and entry["what"] == "remember":
+            self.memoryChanged()
+
+    @objc.python_method
     def showDay(self) -> None:
         items, timers = self.day.items, self.timers.for_day()
         if items is not None or timers:
@@ -355,6 +363,8 @@ class VectorApp(F.NSObject):
             if x["kind"] == "reminder" and not x["all_day"] and 0 <= (now - x["start"]).total_seconds() < 180 and mark not in self.reminded:
                 self.reminded.add(mark)
                 self.notify("Reminder", "Reminders", x["what"])
+        if self.session.state not in ("idle", "stopped"):
+            return  # never in the middle of a conversation; there are ten minutes to find a gap
         for r in self.routines.due(now):
             log.info("Running a routine")
             self.session.ask(r["what"])
@@ -397,8 +407,7 @@ class VectorApp(F.NSObject):
             self.approvals.answer(bool(value))
         elif what == "forget" and str(value) in self.notebook.facts():
             self.notebook.forget(str(value))
-            self.session.reread()
-            self.hud.hear("memory", self.notebook.facts())
+            self.memoryChanged()
         elif what == "routine":
             r = understand(str(value)[:300])
             if r and self.routines.add(r):
@@ -446,6 +455,11 @@ class VectorApp(F.NSObject):
                 self.session.nap(value)
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
+
+    @objc.python_method
+    def memoryChanged(self) -> None:
+        self.session.reread()
+        AppHelper.callAfter(self.hud.hear, "memory", self.notebook.facts())
 
     @objc.python_method
     def answerAtOnce(self, text: str) -> str | None:
@@ -511,12 +525,12 @@ class VectorApp(F.NSObject):
             going = self.timers.left()
             return f"{remaining(going[0][1])[:1].upper()}{remaining(going[0][1])[1:]} left." if going else "There's no timer running."
         if do == "remember":
-            self.notebook.add(value)
-            self.session.reread()
-            return "I'll remember that."
+            said = hands.now("remember", fact=value)
+            self.memoryChanged()
+            return "I'll remember that." if said.startswith("Remembered") else said
         if do == "forget":
             gone = self.notebook.forget(value)
-            self.session.reread()
+            self.memoryChanged()
             return "Forgotten." if gone else None
         if do == "routine":
             r = understand(value)

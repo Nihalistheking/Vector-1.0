@@ -71,6 +71,7 @@ class Session:
     approvals = None  # yes-or-no questions waiting for you (see hands/approvals.py)
     notebook = None   # what it remembers about you (see core/notebook.py)
     _held: Turn | None = None
+    gap = 3.0         # seconds between looks for a quiet moment to announce something
     woken = False     # it's listening because it heard its name, not because you're holding a key
 
     def __init__(self, settings: dict, bus: Bus, ears, voice, brains, mic, player) -> None:
@@ -285,9 +286,13 @@ class Session:
         except BrainError as e:  # for example, Vector was closed in the middle of it
             log.warning("The brain didn't finish re-reading its instructions: %s", e)
 
-    def _announce(self, line: str) -> None:
-        """Reads one line out loud, such as who just texted. It never talks over a conversation."""
+    def _announce(self, line: str, tries: int = 30) -> None:
+        """Reads one line out loud, such as who just texted. It never talks over a conversation: it waits for a gap."""
         if not self._ready or self.state not in (IDLE, STOPPED):
+            if self._ready and tries:
+                again = Timer(self.gap, lambda: self._jobs.put(lambda: self._announce(line, tries - 1)))
+                again.daemon = True
+                again.start()
             return
         turn = Turn()
         with self._lock:

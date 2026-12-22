@@ -236,5 +236,5 @@ class Hands:
             tools += [Tool("work_on_code", "Write, fix or explain code in one project folder. It can read, change and run things there, asks the user before the first change, and may take a few minutes. Give it the whole request.",
                            {"folder": text("The project's folder, such as ~/Documents/GitHub/robot"), "task": text("Everything it should do, in full sentences")}, self._code, lambda folder, task, cloud=True: f("read", files.full(folder)), steps=lambda folder, task: f"Opening {Path(folder).name}")]
         if self.memory:
-            tools += [Tool("remember", "Remember a lasting fact or preference about the user, when they ask or when it will clearly help later. Never anything secret.", {"fact": text("One short sentence, such as: Plays trumpet in the school band")}, lambda fact: self.memory.add(fact), lambda fact, cloud=True: safety.type_text(fact, fact[:0]), steps=lambda fact: "Remembering that")]
+            tools += [Tool("remember", "Remember a lasting fact or preference about the user, when they ask or when it will clearly help later. Never anything secret.", {"fact": text("One short sentence, such as: Plays trumpet in the school band")}, lambda fact: self.memory.add(fact), lambda fact, cloud=True: safety.remember(fact), steps=lambda fact: "Remembering that")]
         return tools
