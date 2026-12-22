@@ -157,7 +157,7 @@ class Hands:
         raise Trouble("There's no number like that. Open the page again first.")
 
     def _browsed(self, words: str) -> str:
-        verdict = safety.look("", self.browser.place, True, ())  # once more, now that it's clear where it ended up
+        verdict = safety.look("", self.browser.place, True, self.blocked())  # once more, now that it's clear where it ended up
         if verdict.what == NEVER:
             self.browser.close()
             raise Trouble(verdict.why)

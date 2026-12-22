@@ -108,7 +108,7 @@ class VectorApp(F.NSObject):
                                lambda: "\n".join(self.dropped[1]) if time.monotonic() - self.dropped[0] < 900 else "")
         self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
         self.hands = Hands(self.approvals, self.day, self.timers, self.notebook, report=lambda step: self.bus.send("step", step),
-                           did=self.didSomething, point=lambda spot: AppHelper.callAfter(self.hud.hear, "target", spot))
+                           blocked=lambda: (*safety.BLOCKED_APPS, *self.choices.now["blocked"]), did=self.didSomething, point=lambda spot: AppHelper.callAfter(self.hud.hear, "target", spot))
         self.routines, self.reminded = Routines(config.DATA / "routines.json"), set()
         self.hud.hear("routines", self.routines.all)
         names = Names()

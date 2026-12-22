@@ -108,3 +108,10 @@ def test_coding_stays_inside_the_project(tmp_path, monkeypatch):
 def test_it_never_remembers_secrets():
     for fact in ("my password is hunter2", "My locker PIN is 4432", "card 4242 4242 4242 4242", "the wifi password is robots"): assert s.remember(fact).what == s.NEVER, fact
     for fact in ("I play trumpet", "Robotics is on Mondays", "Prefers short answers", "I pin my notes to the wall"[:0] or "My locker is number 212"): assert s.remember(fact), fact
+
+
+def test_you_choose_what_claude_never_sees():
+    mine = (*s.BLOCKED_APPS, "Discord", "Notes", "my diary")
+    for app, place in (("Discord", ""), ("discord", ""), ("Discord PTB", ""), ("Notes", "Shopping"), ("Google Chrome", "Discord | #general"), ("Google Chrome", "My Diary - Google Docs"), ("Google Chrome", "WhatsApp Web")): assert s.look(app, place, True, mine).what == s.NEVER, (app, place)
+    for app, place in (("Pages", "Lab"), ("Google Chrome", "Discordant harmony in Bach"), ("Google Chrome", "Messages of the Gettysburg Address"), ("Notability", "Chem")): assert s.look(app, place, True, mine), (app, place)
+    assert s.look("Discord", "", False, mine), "Qwen4 stays on this Mac, so it may"

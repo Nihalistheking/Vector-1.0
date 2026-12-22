@@ -13,6 +13,8 @@ GO, ASK, NEVER = "go", "ask", "never"
 
 BLOCKED_APPS = ("Messages", "WhatsApp", "Passwords", "Keychain Access", "1Password", "Bitwarden", "LastPass", "Dashlane", "Wallet")
 
+_PLAIN_WORDS = {"Messages", "Passwords", "Wallet"}  # also ordinary words, so they only count as the names of apps
+
 _SECRET = re.compile(r"\b(pass ?(?:word|code|phrase)|pin(?: code| number)?|cvv|cvc|security code|card (?:number|holder)|credit card|debit card|expir(?:y|ation) date|"
                      r"routing number|account number|sort code|iban|social security|ssn|passport (?:no|number)|driver.?s licen[cs]e|(?:one.?time|verification|authentication|backup|recovery) (?:code|key)|"
                      r"2fa|otp|(?:private|secret|api|access) (?:key|token))\b", re.I)
@@ -57,12 +59,20 @@ def looks_secret(text: str) -> bool:
     return bool(_SSN.search(text))
 
 
+def _same_app(app: str, blocked: str) -> bool:
+    """"Notes" blocks Notes, and "discord" blocks Discord and Discord PTB. A site's name blocks its tabs too, through `look`."""
+    app, blocked = app.lower().strip(), blocked.lower().strip()
+    return bool(blocked) and (app == blocked or app.startswith(blocked + " "))
+
+
 def look(app: str, place: str = "", cloud: bool = True, blocked: tuple[str, ...] = BLOCKED_APPS) -> Verdict:
     """Reading or seeing a window. `cloud` is True when Claude would see it."""
     if is_bank(f"{app} {place}"):
         return Verdict(NEVER, "it's a banking page, and I stay out of those")
-    if cloud and any(app.lower() == b.lower() for b in blocked):
+    if cloud and any(_same_app(app, b) for b in blocked):
         return Verdict(NEVER, f"{app} is on your blocked list, so Claude can't see it")
+    if cloud and place and any(re.search(rf"(?<!\w){re.escape(b.strip())}(?!\w)", place, re.I) for b in blocked if b.strip() not in _PLAIN_WORDS):
+        return Verdict(NEVER, "it's on your blocked list, so Claude can't see it")
     return OK
 
 

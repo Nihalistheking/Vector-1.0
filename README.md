@@ -23,7 +23,8 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Texts | "Any new texts?" "Text Mom I'm on my way" (it always asks before sending) |
 | School | "What do I need on my chem test to get an A?" |
 | Code | "Fix the bug in my robot project" |
-| Itself | "Panels off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |
+| The web | "Open Gmail in my school account" picks one of your Chrome accounts. "In your own browser, look up…" uses Vector's |
+| Itself | "What can you do?" "Panels off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |
 
 ## Which brain answers
 
@@ -39,7 +40,8 @@ They're code in `vector/hands/safety.py`, not instructions to an AI.
 
 - **Never:** passwords, card details and banking pages, deleting anything for good, handing in schoolwork, system files.
 - **Asks first:** sending, sharing, buying, changing or trashing something you have, and commands while coding.
-- **Private:** texts are read on this Mac and never sent to Claude. Apps on the blocked list are hidden from it.
+- **Private:** texts are read on this Mac and never sent to Claude. Apps under "Hidden from Claude" in Controls are kept from it, and you can add your own.
+- **Stop** ends everything, including anything already on its way.
 
 ## Permissions
 
@@ -57,7 +59,8 @@ macOS asks for these in Vector's name. Controls shows which are on.
 
 ## Where things are kept
 
-`data/` holds what you choose and what Vector remembers: `choices.json`, `alerts.json`, `memory.md`, `routines.json`. Only your
+`data/` holds what you choose and what Vector remembers: `choices.json`, `alerts.json`, `memory.md`, `routines.json`, and
+`browser/`, the profile of Vector's own Chrome. Only your
 account can read them and git ignores them. Logins are in your Mac's Keychain. `settings.toml` has the rest, such as the voice and
 the keys. Restart Vector after changing it.
 
@@ -74,7 +77,7 @@ the keys. Restart Vector after changing it.
 | Core | `vector/core` | The conversation, commands, alerts, routines and memory |
 
 To add your own part, write a class like the one in that folder's `base.py`, then set `engine = "your_module:YourClass"` in
-`settings.toml`. To give it a new ability, add a `Tool` to `vector/hands/toolbox.py` with a `judge` that says when to ask.
+`settings.toml`. To give Vector a new ability, drop a Python file into `plugins/`. `plugins/README.md` shows how, and `dice.py` is an example.
 
 The screen is plain web code in `vector/hud/web`: `core.js` draws the sphere, `hud.js` has the screens and `sample.js` is a
 made-up school day. Open `index.html` in a browser to try it without the app.
@@ -84,7 +87,8 @@ made-up school day. Open `index.html` in a browser to try it without the app.
     .venv/bin/python -m pytest              # fast tests, no models
     .venv/bin/python -m tests.behaviour     # questions in text, with the real brain
     .venv/bin/python -m tests.conversation  # a full conversation, without sound
+    .venv/bin/python -m tests.shake         # random presses, interruptions and stops, all at once
 
-`vector/selftest.py` checks what only works with Vector's own permissions. Problems are written to `logs/vector.log` and
+**Check everything** under Controls tries what only works with Vector's own permissions. Problems are written to `logs/vector.log` and
 `logs/crash.log`. The log includes what you said, and stays on this Mac.
 Run `launcher/build.sh` again only if you change that folder or move the project. macOS will then ask for permissions again.

@@ -145,3 +145,8 @@ def test_voice_and_key_choices_are_checked(tmp_path):
 def test_it_can_say_what_it_does():
     for said in ("What can you do?", "Vector, help", "What can I ask you?", "How can you help me?"): assert "brief me" in spot(said).reply, said
     assert spot("Help me with my essay") is None and spot("What can you do with a chemistry degree?") is None
+
+
+def test_the_blocked_list_is_checked(tmp_path):
+    c = Choices(tmp_path / "c.json", SETTINGS); assert c.now["blocked"] == [] and c.set("blocked", ["Discord"]) and Choices(tmp_path / "c.json", SETTINGS).now["blocked"] == ["Discord"]
+    for bad in ("Discord", [""], [3], ["x" * 61], ["a"] * 61): assert not c.set("blocked", bad)

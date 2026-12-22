@@ -11,7 +11,7 @@ import ApplicationServices as AX
 import Quartz as Q
 
 from .mac import Trouble, front
-from .safety import is_bank
+from .safety import look
 
 log = logging.getLogger("vector.screen")
 PRESSABLE = {"AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTab", "AXDisclosureTriangle", "AXSwitch", "AXCell", "AXMenuBarItem"}
@@ -199,8 +199,11 @@ def picture(blocked: tuple[str, ...], width: int = 1400) -> bytes:
     if not content.displays():
         raise Trouble("I can't see the screen while it's turned off.")
     display = next((d for d in content.displays() if d.displayID() == here), content.displays()[0])
-    names = {b.lower() for b in blocked} | {"vector"}
-    hidden = [w for w in content.windows() if w.owningApplication() and (str(w.owningApplication().applicationName() or "").lower() in names or is_bank(str(w.title() or "")))]
+    def private(window) -> bool:
+        app = str(window.owningApplication().applicationName() or "") if window.owningApplication() else ""
+        return app == "Vector" or not look(app, str(window.title() or ""), True, blocked)
+
+    hidden = [w for w in content.windows() if private(w)]
     config = SC.SCStreamConfiguration.alloc().init()
     config.setWidth_(width)
     config.setHeight_(round(width * display.height() / display.width()))

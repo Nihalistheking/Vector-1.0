@@ -118,7 +118,7 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .words,.talk{-webkit-user-select:text;user-select:text}
 
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.row>:last-child{text-align:right;white-space:nowrap}
-.row>button{flex:none}.dot{display:inline-block;width:8px;height:8px;margin-right:10px;border-radius:50%;background:var(--ice);box-shadow:0 0 9px var(--ice);vertical-align:1px}.dot.bad{background:none;border:1.5px solid var(--warn);box-shadow:none}
+.row>button,.row>span:last-child:has(button){flex:none}.fixed{padding:6px 10px;font-size:14px;color:var(--soft);box-shadow:inset 0 0 0 1px var(--faint)}.dot{display:inline-block;width:8px;height:8px;margin-right:10px;border-radius:50%;background:var(--ice);box-shadow:0 0 9px var(--ice);vertical-align:1px}.dot.bad{background:none;border:1.5px solid var(--warn);box-shadow:none}
 .bar{position:relative;height:3px;background:var(--faint)}.bar>i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--mid),var(--ice));box-shadow:0 0 10px var(--mid)}.bar>u{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--warn)}
 .none{color:var(--soft);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 svg text{fill:var(--ink);font-family:inherit}
