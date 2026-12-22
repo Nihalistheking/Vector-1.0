@@ -21,7 +21,10 @@ SPLIT = re.compile(r"\s*(?:>|→|›|»)\s*")
 
 
 def _apps():
-    return [a for a in A.NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == A.NSApplicationActivationPolicyRegular and a.localizedName()]
+    """Every ordinary app with a window, asked fresh each time, so one that just opened counts too."""
+    pids = dict.fromkeys(int(w["kCGWindowOwnerPID"]) for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListExcludeDesktopElements, 0) or [] if w.get("kCGWindowLayer") == 0)
+    found = [A.NSRunningApplication.runningApplicationWithProcessIdentifier_(p) for p in pids]
+    return [a for a in found if a and a.activationPolicy() == A.NSApplicationActivationPolicyRegular and a.localizedName()]
 
 
 def _app(pid: int):
