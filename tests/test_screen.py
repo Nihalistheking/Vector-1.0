@@ -74,10 +74,10 @@ def test_what_it_says():
 
 
 @pytest.mark.parametrize("said, do, value", [
-    ("Hide the panels.", "panels", False), ("Vector, turn off the panels please", "panels", False), ("Panels off", "panels", False),
-    ("Turn the panels off.", "panels", False), ("Get rid of all the panels", "panels", False), ("Can you show the panels?", "panels", True),
+    ("Hide the pop-ups.", "pop", "clear"), ("Clear the screen", "pop", "clear"), ("Get rid of that", "pop", "clear"), ("Keep that up", "pop", "keep"), ("Leave it on the screen", "pop", "keep"), ("Show me my day", "pop", "day"), ("Pull up my homework", "pop", "due"), ("Vector, turn off the panels please", "panels", False), ("Panels off", "panels", False),
+    ("Turn the panels off.", "panels", False), ("Turn off all the pop ups", "panels", False), ("Can you show the panels?", "panels", True),
     ("Panels on", "panels", True), ("turn my panels back on", "panels", True), ("Show me everything", "open", "home"),
-    ("Hey Vector, open my alerts", "open", "alerts"), ("Show me my grades", "open", "school"), ("Open settings", "open", "controls"),
+    ("Hey Vector, open my alerts", "open", "alerts"), ("Show me my grades", "pop", "grades"), ("Open my grades", "open", "school"), ("Open settings", "open", "controls"),
     ("Never mind.", "stop", None), ("Stop!", "stop", None)])
 def test_spoken_commands(said, do, value):
     assert (spot(said).do, spot(said).value) == (do, value)

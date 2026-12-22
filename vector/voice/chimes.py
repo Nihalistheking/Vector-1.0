@@ -14,6 +14,7 @@ NOTES = {  # (pitch, when it starts)
     "heard": [(1175, 0)],
     "stop": [(330, 0), (220, .07)],
     "alert": [(988, 0), (1318, .10), (1568, .20)],
+    "pop": [(1760, 0), (2637, .03)],
     "open": [(392, 0), (587, .06), (880, .12), (1175, .18)],
 }
 
@@ -40,7 +41,7 @@ class Chimes:
                 w.writeframes((make(name) * 32_000).astype(np.int16).tobytes())
             data = file.getvalue()
             sound = A.NSSound.alloc().initWithData_(F.NSData.dataWithBytes_length_(data, len(data)))
-            sound.setVolume_(volume)
+            sound.setVolume_(volume * (.35 if name == "pop" else 1))
             self._sounds[name] = sound
 
     def play(self, name: str) -> None:

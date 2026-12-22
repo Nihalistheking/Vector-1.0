@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 _EXTRAS = re.compile(r"\b(hey|ok|okay|vector|please|now|can you|could you|would you|will you|for me|just|thanks|thank you)\b")
 _ALL = r"(?:the |your |my |those |these |all |all the |all of the )?"
-_PANELS = _ALL + r"(?:panels?|overlay|hologram|hud)"
+_PANELS = _ALL + r"(?:panels?|pop ?ups?|overlay|holograms?|hud)"
 _SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "mind": "(?:second )?brain|mind|memory|memories|map|knowledge (?:graph|map)|timelines?", "school": "school|grades?|assignments?|homework",
             "workflow": "workflow|how you work", "alerts": "alerts?|alert list|notifications?",
             "controls": "controls?|settings|options"}
@@ -27,10 +27,16 @@ def spot(text: str) -> Command | None:
     """Only matches when the whole sentence is a command, so normal questions always reach the brain."""
     said = re.sub(r"[^a-z ]", " ", text.lower().replace("’", "").replace("'", ""))
     said = " ".join(_EXTRAS.sub(" ", said).split())
-    if re.fullmatch(rf"(?:hide|close|remove|clear|dismiss|lose|get rid of|turn off|switch off) {_PANELS}|turn {_PANELS} off|{_PANELS} (?:off|away)", said):
-        return Command("panels", False, "Panels off. I'll stay in the corner.")
+    if re.fullmatch(rf"(?:hide|close|remove|clear|dismiss|lose|get rid of|put away) (?:{_PANELS}|that|this|it|those|these|them|everything|all of (?:that|them|it|this)|(?:the|my) screen)(?: away| off)?", said):
+        return Command("pop", "clear")
+    if re.fullmatch(r"(?:keep|leave|hold) (?:that|this|it|those) (?:up|there|open|on (?:the |my )?screen)|pin (?:that|this|it)", said):
+        return Command("pop", "keep")
+    if m := re.fullmatch(r"(?:show|pull up|bring up|put up)(?: me)?(?: my)? (day|schedule|calendar|week|agenda|grades|gpa|report card|homework|due dates|assignments|timers?|music|song)(?: on (?:the |my )?screen)?", said):
+        return Command("pop", {"grades": "grades", "gpa": "grades", "report card": "grades", "homework": "due", "due dates": "due", "assignments": "due", "timer": "timers", "timers": "timers", "music": "music", "song": "music"}.get(m[1], "day"), "Here you are.")
+    if re.fullmatch(rf"(?:turn off|switch off|no more) {_PANELS}|turn {_PANELS} off|{_PANELS} (?:off|away)", said):
+        return Command("panels", False, "Pop-ups off. I'll stay in the corner.")
     if re.fullmatch(rf"(?:show|open|bring back|bring up|turn on|switch on|unhide)(?: me)? {_PANELS}|turn {_PANELS} (?:back )?on|{_PANELS} (?:back )?on", said):
-        return Command("panels", True, "Panels on.")
+        return Command("panels", True, "Pop-ups on.")
     for screen, names in _SCREENS.items():
         if re.fullmatch(rf"(?:show|open|bring up|pull up|go to)(?: me)? {_ALL}(?:{names})(?: screen| page| window)?", said):
             return Command("open", screen, "Here you are.")

@@ -10,6 +10,7 @@ import numpy as np
 import sounddevice as sd
 
 from .base import SAMPLE_RATE
+from .speakers import sound
 
 
 class Player:
@@ -19,8 +20,10 @@ class Player:
         self._change = Condition()
         self._stream: sd.OutputStream | None = None
         self.level = 0.0
+        self._was_open = False
         self._started: SimpleQueue = SimpleQueue()
         Thread(target=self._announce, name="player", daemon=True).start()
+        sound.add(self)
 
     def _announce(self) -> None:
         # Callbacks run here, because slow work on the audio thread would make the voice crackle.
@@ -51,9 +54,34 @@ class Player:
             if not len(audio) or not wanted():
                 return
             self._queue.append((audio, on_start))
-        if self._stream is None:
-            self._stream = sd.OutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=self._fill)
-            self._stream.start()
+        with sound.using():
+            if self._stream is None:
+                try:
+                    self._open()
+                except sd.PortAudioError:  # those speakers just went away
+                    sound.start_over()
+                    if self._stream is None:
+                        self._open()
+
+    def _open(self) -> None:
+        self._stream = sd.OutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", callback=self._fill)
+        self._stream.start()
+
+    def let_go(self) -> None:
+        """Frees the speakers in the middle of a sentence, and remembers the place."""
+        self._was_open = self._shut()
+
+    def carry_on(self) -> None:
+        if self._was_open:
+            self._open()
+
+    def _shut(self) -> bool:
+        stream, self._stream = self._stream, None
+        self.level = 0.0
+        if stream:
+            stream.abort()
+            stream.close()
+        return bool(stream)
 
     def wait(self) -> None:
         """Returns when everything has been played, or was silenced."""
@@ -70,8 +98,5 @@ class Player:
     def close(self) -> None:
         """Lets go of the speakers, so a newly chosen output is picked up next time."""
         self.silence()
-        stream, self._stream = self._stream, None
-        self.level = 0.0
-        if stream:
-            stream.abort()
-            stream.close()
+        with sound.using():
+            self._shut()

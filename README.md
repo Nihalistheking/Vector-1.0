@@ -26,7 +26,7 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Code | "Fix the bug in my robot project" |
 | The web | "Open Gmail in my school account" picks one of your Chrome accounts. "In your own browser, look up…" uses Vector's |
 | Your second brain | "What do I owe people right now?" "What do you know about Priya?" "Open my second brain" "Prune my old lab notes" "Bring back lab notes" |
-| Itself | "What can you do?" "Panels off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |
+| Itself | "What can you do?" "Clear the screen" "Keep that up" "Pop-ups off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |
 
 ## Your second brain
 
@@ -91,13 +91,13 @@ the keys. Restart Vector after changing it.
 | Hands | `vector/hands` | Everything it can do, behind the safety check |
 | Mind | `vector/mind` | Your second brain: notes, search, reading, pruning and the map |
 | Keys | `vector/keys` | Talk and stop keys |
-| Screen | `vector/hud` | The orb, the panels over your desktop and the app window |
+| Screen | `vector/hud` | The orb, the pop-ups over your screen (`cards.py` picks them) and the app window |
 | Core | `vector/core` | The conversation, commands, alerts, routines and memory |
 
 To add your own part, write a class like the one in that folder's `base.py`, then set `engine = "your_module:YourClass"` in
 `settings.toml`. To give Vector a new ability, drop a Python file into `plugins/`. `plugins/README.md` shows how, and `dice.py` is an example.
 
-The screen is plain web code in `vector/hud/web`: `core.js` draws the sphere, `mind.js` the map and timelines, `hud.js` has the screens and `sample.js` is a
+The screen is plain web code in `vector/hud/web`: `core.js` draws the sphere, `mind.js` the map and timelines, `popups.js` what shows over your desktop, `hud.js` has the screens and `sample.js` is a
 made-up school day. Open `index.html` in a browser to try it without the app.
 
 ## Check it

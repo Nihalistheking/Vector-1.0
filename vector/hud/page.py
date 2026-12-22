@@ -52,6 +52,12 @@ class _DropWeb(W.WKWebView):
         return True
 
 
+class _TapWeb(W.WKWebView):
+    """The pop-ups' page. Their window never takes the keyboard away from the app you're in, so without this a click on a button would do nothing."""
+    def acceptsFirstMouse_(self, event):
+        return True
+
+
 class Page:
     def __init__(self, file: str, about: dict, size: tuple[float, float], tell: Callable, catch_up: Callable) -> None:
         self._tell, self._catch_up, self._ready = tell, catch_up, False
@@ -62,7 +68,7 @@ class Page:
         inbox.addScriptMessageHandler_name_(self._mail, "vector")
         inbox.addUserScript_(W.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
             f"window.VECTOR={json.dumps(about)}", W.WKUserScriptInjectionTimeAtDocumentStart, True))
-        self.view = (_DropWeb if about.get("mode") == "window" else W.WKWebView).alloc().initWithFrame_configuration_(F.NSMakeRect(0, 0, *size), config)
+        self.view = {"window": _DropWeb, "popups": _TapWeb}.get(about.get("mode"), W.WKWebView).alloc().initWithFrame_configuration_(F.NSMakeRect(0, 0, *size), config)
         if about.get("mode") == "window":
             self.view.page = self
             self.view.registerForDraggedTypes_([A.NSPasteboardTypeFileURL])

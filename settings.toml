@@ -22,7 +22,7 @@ volume = 2.0               # how loud its voice is, before your Mac's own volume
 engine = "hologram"        # "none" runs Vector with nothing on screen
 size = 92                  # how big the orb is
 captions = true            # shows what Vector says beside the orb
-# The rest, such as panels, sounds and the orb's corner, is under Controls in the app.
+# The rest, such as pop-ups, sounds and the orb's corner, is under Controls in the app.
 
 [brain]
 active = "auto"            # picks a brain for each question. Or name one of the brains below

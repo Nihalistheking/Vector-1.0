@@ -40,7 +40,8 @@ from .hands.day import Day, for_screen, in_words
 from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_for_screen
 from .hands.timers import Timers, remaining
 from .hands.toolbox import Hands
-from .hud import login
+from .hud import cards, login
+from .voice.speakers import sound, speakers
 from .mind.mind import Mind
 from .mind.reader import Reader
 from .mind.recall import recall
@@ -111,7 +112,8 @@ class VectorApp(F.NSObject):
         self.talks = YourTalks(config.DATA / "brain" / ".talks")
         self.session.learned_from = self.talks.keep
         self.session.facts.add(re.compile(""), "From your second brain about the user", lambda asked, cloud: recall(self.mind, asked, leave=self.heldBack() if cloud else ()))
-        self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
+        self.timers, self.timersUp, self.quietAt = Timers(self.timerRang, lambda: AppHelper.callAfter(self.timersChanged)), {}, None
+        self.session.about_to_speak = self.checkSpeakers
         self.notebook = Notebook(config.DATA / "memory.md")
         self.dropped: tuple[float, list[str]] = (0, [])
         self.session.facts.add(re.compile(""), "Files the user just dropped on you (use read_file or look_at_picture, or work_on_code for a project)",
@@ -140,12 +142,15 @@ class VectorApp(F.NSObject):
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
         for topic in ("caption", "heard", "said", "voice", "pick", "step", "progress", "mode"):
             self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
+        self.bus.on("heard", lambda text: AppHelper.callAfter(self.popFor, text))
+        self.bus.on("card", lambda text: (card := cards.clean(text)) and AppHelper.callAfter(self.hud.pop, card))
         self.keys = Hotkeys(self.keyLogic())
         self.makeMenuBar()
         self.makeStatusMenu()
         self.askPermissions()
         every(1 / 20, self.tick)
         every(2.5, self.readStats)
+        every(.8, lambda _: sound.tick())
         every(6, lambda _: self.hud.showing and self.showPermissions())
         self.showPermissions()
         every(15, lambda _: self.keepTime())
@@ -235,6 +240,7 @@ class VectorApp(F.NSObject):
     def tick(self, _) -> None:
         source = {LISTENING: self.wake if self.session.woken else self.mic, SPEAKING: self.player}.get(self.session.state)
         self.hud.hear("level", source.level if source else 0.0)
+        self.hud.follow_mouse()
 
     @objc.python_method
     def readStats(self, _) -> None:
@@ -326,8 +332,83 @@ class VectorApp(F.NSObject):
         AppHelper.callAfter(self.hud.hear, "did", entry)
         if entry["how"] == "done" and entry["what"] in ("add_reminder", "add_event"):
             AppHelper.callAfter(self.readDay)
+        elif entry["how"] == "done" and entry["what"] in ("music", "play_music"):
+            Thread(target=self.popMusic, args=(1.5,), daemon=True).start()
         elif entry["how"] == "done" and entry["what"] == "remember":
             self.memoryChanged()
+
+    # Pop-ups
+    @objc.python_method
+    def popFor(self, said: str) -> None:
+        """What you just asked about, on your screen before the answer even starts."""
+        now, courses = datetime.now(), self.courses
+        said_plainly = re.sub(r"[’']", " ", said)
+        try:
+            chosen = [cards.day(self.day.items, now) if cards.ABOUT_TODAY.search(said_plainly) else None,
+                      cards.grades(courses, said) if cards.ABOUT_GRADES.search(said) else None,
+                      cards.due(courses, self.assignments, now.date()) if cards.ABOUT_DUE.search(said) else None, cards.note(self.mind, said)]
+        except Exception:
+            log.exception("Couldn't make a pop-up")
+            return
+        for card in [c for c in chosen if c][:3]:
+            self.hud.pop(card)
+
+    @objc.python_method
+    def showCard(self, which: str) -> bool:
+        """The one you asked for by name. False if there's nothing to show."""
+        now = datetime.now()
+        if which == "music":
+            Thread(target=self.popMusic, daemon=True).start()
+            return True
+        if which == "timers":
+            found = [cards.timer(*t) for t in self.timers.going()]
+        else:
+            found = [cards.day(self.day.items, now) if which == "day" else cards.grades(self.courses, "") if which == "grades" else cards.due(self.courses, self.assignments, now.date())]
+        for card in filter(None, found):
+            AppHelper.callAfter(self.hud.pop, card)
+        return any(found)
+
+    @objc.python_method
+    def popMusic(self, wait: float = 0) -> None:
+        time.sleep(wait)
+        try:
+            now = mac.now_playing()
+        except mac.Trouble:
+            return
+        if now:
+            AppHelper.callAfter(self.hud.pop, {"id": "music", "kind": "music", "title": "Playing", "corner": "Spotify", "track": now["title"], "artist": now["by"], "playing": True, "stay": 8, "talk": False})
+
+    @objc.python_method
+    def pressMusic(self, action: str) -> None:
+        self.hands.now("music", action=action)
+        self.popMusic(.8)
+
+    @objc.python_method
+    def timersChanged(self) -> None:
+        self.showDay()
+        going = {label: (length, ends) for label, length, ends in self.timers.going()}
+        for label in [x for x in self.timersUp if x not in going]:
+            self.hud.drop(f"timer:{label}")
+        for label in [x for x in going if x not in self.timersUp]:
+            self.hud.pop(cards.timer(label, *going[label]))
+        self.timersUp = going
+
+    @objc.python_method
+    def checkSpeakers(self) -> None:
+        """Just before Vector talks: could you even hear it? If not, it says so on screen, with a button. Once for each volume you choose."""
+        now = speakers()
+        if not now.silent:
+            self.quietAt = None
+        elif self.quietAt != (now.name, now.volume, now.muted) and not os.environ.get("VECTOR_QUIET"):
+            self.quietAt = (now.name, now.volume, now.muted)
+            log.info("Speaking, but the volume is too low to hear")
+            AppHelper.callAfter(self.hud.pop, cards.too_quiet(now))
+
+    @objc.python_method
+    def turnUp(self) -> None:
+        self.hands.now("set_volume", level="unmute")
+        self.hands.now("set_volume", level=45)
+        self.session.announce("There we are. Can you hear me now?")
 
     @objc.python_method
     def showDay(self) -> None:
@@ -495,6 +576,22 @@ class VectorApp(F.NSObject):
             self.showMind()
         elif what == "open_brain":
             A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.DATA / "brain")))
+        elif what == "pop_up":
+            if value not in ("say", "ask"):
+                self.chime("pop")
+        elif what == "pop_open":
+            if str(value).startswith("https://"):
+                A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(str(value)))
+            else:
+                Thread(target=lambda: self.bus.send("caption", self.hands.now("open_file", path=str(value))), daemon=True).start()
+        elif what == "turn_up":
+            Thread(target=self.turnUp, daemon=True).start()
+        elif what == "stop_timer":
+            self.timers.cancel(str(value))
+        elif what == "music" and value in ("play", "pause", "next", "back"):
+            Thread(target=self.pressMusic, args=(value,), daemon=True).start()
+        elif what == "try_voice":
+            self.session.announce("Good day. This is how I sound.")
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -675,6 +772,12 @@ class VectorApp(F.NSObject):
             AppHelper.callAfter(self.choose, "panels", command.value)
         elif command.do == "open":
             AppHelper.callAfter(self.hud.open, command.value)
+        elif command.do == "pop":
+            if command.value in ("clear", "keep"):
+                AppHelper.callAfter(getattr(self.hud, command.value))
+                return "Done." if command.value == "clear" else "I'll leave it there."
+            if not self.showCard(command.value):
+                return None  # there's nothing to show yet, so a brain can say why
         else:
             return self.doNow(command, text)
         return command.reply
@@ -703,7 +806,10 @@ class VectorApp(F.NSObject):
         if do == "quit_app":
             return hands.now("quit_app", name=value) if mac.find_app(value) else None
         if do == "music":
-            return hands.now("music", **value)
+            said = hands.now("music", **value)
+            if value.get("action") != "what":
+                Thread(target=self.popMusic, args=(1.2,), daemon=True).start()
+            return said
         if do == "volume":
             return hands.now("set_volume", level=value)
         if do == "dark_mode":
@@ -827,7 +933,7 @@ class VectorApp(F.NSObject):
         self.talkItem = add("Start talking", "toggleTalk:")
         add("Stop everything", "stopAll:")
         menu.addItem_(A.NSMenuItem.separatorItem())
-        self.panelItem = add("Panels over your desktop", "togglePanels:")
+        self.panelItem = add("Pop-ups on your screen", "togglePanels:")
         self.panelItem.setState_(self.choices.now["panels"])
         menu.addItem_(A.NSMenuItem.separatorItem())
         self.brainItems = {}

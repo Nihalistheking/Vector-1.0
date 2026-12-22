@@ -13,6 +13,7 @@ class Timers:
         self._lock = Lock()
         self._going: dict[int, tuple[str, float, Timer]] = {}
         self._next = 1
+        self._lengths: dict[str, float] = {}  # how long each one was to begin with
 
     def start(self, seconds: float, name: str = "") -> str:
         label = name or f"{spoken(seconds)} timer"
@@ -21,6 +22,7 @@ class Timers:
             alarm = Timer(seconds, self._ring, (n,))
             alarm.daemon = True
             self._going[n] = (label, time.time() + seconds, alarm)
+            self._lengths[label] = seconds
             alarm.start()
         self._changed()
         return label
@@ -32,14 +34,20 @@ class Timers:
             self._changed()
             self._rang(going[0])
 
-    def cancel(self) -> int:
+    def cancel(self, name: str = "") -> int:
+        """Stops every timer, or just the one with that name."""
         with self._lock:
-            stopped = list(self._going.values())
-            self._going.clear()
+            chosen = [n for n, going in self._going.items() if not name or going[0].lower() == name.lower()]
+            stopped = [self._going.pop(n) for n in chosen]
         for _, _, alarm in stopped:
             alarm.cancel()
         self._changed()
         return len(stopped)
+
+    def going(self) -> list[tuple[str, float, float]]:
+        """(name, how long it was, when it ends) for each."""
+        with self._lock:
+            return [(label, self._lengths.get(label, 60), end) for label, end, _ in self._going.values()]
 
     def left(self) -> list[tuple[str, float]]:
         with self._lock:

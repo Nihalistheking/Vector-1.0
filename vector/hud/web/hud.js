@@ -1,6 +1,6 @@
 'use strict';
 {
-// Vector's screens. The same page is the app window, the panels over the desktop, and the web preview.
+// Vector's screens. The same page is the app window and the web preview. What shows over your desktop is in popups.js.
 // The Mac app calls hear(topic, value). This page answers with tell(what, value).
 const $ = (q, el = document) => el.querySelector(q), all = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -20,8 +20,8 @@ const sample = () => !bridge || choices.sample;
 const data = k => live[k] ?? (sample() ? SAMPLE[k] : null);
 if (!bridge) for (const g of alerts.groups) if (g.people) g.people = [...SAMPLE.people[g.id]];
 
-const phone = Math.min(innerWidth, innerHeight) < 600, over = window.VECTOR?.mode === 'overlay';
-const holo = Hologram($('#holo'), {points: phone ? 6000 : 12000, floor: !over, dust: over ? 0 : phone ? 160 : 420, dpr: over ? 1.5 : 2, solid: over ? 1 : .55})
+const phone = Math.min(innerWidth, innerHeight) < 600;
+const holo = Hologram($('#holo'), {points: phone ? 6000 : 12000, floor: true, dust: phone ? 160 : 420, dpr: 2, solid: .55})
   || {at() {}, start() {}, stop() {}, once() {}, mouse: {}, beams: [], goal: {}};  // no WebGL: everything else still works
 const pretend = bridge ? null : Pretend((t, v) => hear(t, v), () => choices, id => focus(id));
 const tell = (what, value) => bridge ? bridge.postMessage(JSON.stringify({what, value})) : pretend.tell(what, value);
@@ -68,7 +68,6 @@ const todo = () => [...off().map(p => ({title: p.title, why: p.why, button: 'Tur
 const FRAME = '<svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg>';
 const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div>${FRAME}<i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
 const plain = (title, html, cls = 'c12', meta = '') => `<section class="panel ${cls}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><header><h2>${title}</h2><span class="meta">${meta}</span></header><div class="body">${html}</div></section>`;
-const overlay = () => body.classList.contains('overlay');
 function fit() {  // in a short window panels get tighter, then the least important ones step aside
   for (const side of all('.side')) {
     const list = all('.panel', side); list.forEach(p => p.hidden = false); side.classList.remove('tight', 'tighter'); if (innerWidth <= 980) continue;
@@ -78,7 +77,6 @@ function fit() {  // in a short window panels get tighter, then the least import
 }
 function wanted() {
   const has = k => data(k) && (!Array.isArray(data(k)) || data(k).length);
-  if (overlay()) return [['today', 'school', 'talks'].filter(k => has(k) && (k !== 'talks' || !has('school'))), ['job', 'messages', 'mac'].filter(has)];
   return [[...(bridge && booted && todo().length && !live.later ? ['setup'] : []), 'today', 'school'], ['job', has('messages') || !has('talks') ? 'messages' : 'talks', 'mac', ...(has('music') ? ['music'] : [])]];
 }
 function fill(id) {
@@ -120,11 +118,10 @@ function wires() {
   if (key !== strung) { strung = key; const aim = $('.aim', svg); svg.innerHTML = list.map(() => '<path pathLength="1"/><path class="go" pathLength="1"/><circle r="2.4"/>').join('') + (home ? '<path class="wing"/>' : ''); if (aim) svg.append(aim); }
   list.forEach((p, k) => {
     const s = p.x < x ? -1 : 1, i = count[s] = (count[s] ?? -1) + 1; let ex, ey, d;
-    if (overlay()) { ey = y - 26 + i * 22; ex = x + s * Math.sqrt(far * far - (ey - y) ** 2); d = `M${n(p.x)} ${n(p.y)}H${n(p.x - s * (44 - i * 13))}V${n(ey - 12)}l${-s * 12} 12H${n(ex)}`; }  // down beside the panels, so they never cross the words
-    else { const a = Math.max(-1.05, Math.min(1.05, Math.atan2(p.y - y, Math.abs(p.x - x)))); ex = x + s * Math.cos(a) * far; ey = y + Math.sin(a) * far; const run = Math.abs(p.x - ex) - Math.abs(p.y - ey) * .6; d = run < 6 ? '' : `M${n(p.x)} ${n(p.y)}H${n(ex + s * Math.abs(p.y - ey) * .6)}L${n(ex)} ${n(ey)}`; }
+    const at = Math.max(-1.05, Math.min(1.05, Math.atan2(p.y - y, Math.abs(p.x - x)))); ex = x + s * Math.cos(at) * far; ey = y + Math.sin(at) * far; const run = Math.abs(p.x - ex) - Math.abs(p.y - ey) * .6; d = run < 6 ? '' : `M${n(p.x)} ${n(p.y)}H${n(ex + s * Math.abs(p.y - ey) * .6)}L${n(ex)} ${n(ey)}`;
     const [a, go, end] = [k * 3, k * 3 + 1, k * 3 + 2].map(j => svg.children[j]); a.setAttribute('d', d); go.setAttribute('d', d); end.setAttribute('cx', ex); end.setAttribute('cy', ey); end.style.display = d ? '' : 'none';
   });
-  const wing = $('.wing', svg); if (wing) { const from = r * 1.86, to = Math.min(r * 3.3, overlay() ? innerWidth * .3 : innerWidth / 2 - 60); wing.setAttribute('d', [-1, 1].map(s => `M${n(x + s * from)} ${n(y)}L${n(x + s * (from + 26))} ${n(y - 2.2)}L${n(x + s * to)} ${n(y)}L${n(x + s * (from + 26))} ${n(y + 2.2)}Z`).join('')); }
+  const wing = $('.wing', svg); if (wing) { const from = r * 1.86, to = Math.min(r * 3.3, innerWidth / 2 - 60); wing.setAttribute('d', [-1, 1].map(s => `M${n(x + s * from)} ${n(y)}L${n(x + s * (from + 26))} ${n(y - 2.2)}L${n(x + s * to)} ${n(y)}L${n(x + s * (from + 26))} ${n(y + 2.2)}Z`).join('')); }
 }
 // The ring around the sphere is a clock face. It shows where you are now, how long until the next thing, and what comes after.
 function clockface() {
@@ -138,7 +135,7 @@ function clockface() {
   if (big) for (const h of [12, 3, 6, 9]) if (!soon.some(e => Math.abs((e.m - h * 60) % 720) < 25 || Math.abs((e.m - h * 60) % 720) > 695)) out += `<text ${xy(h * 60, 149)}>${h}</text>`;
   out += `<path class="now" d="M${at(now, 164)}L${at(now - 5, 177)}L${at(now + 5, 177)}Z"/>`;
   const svg = $('#dial'); if (svg.drawn !== out + big) { svg.drawn = out + big; if (!svg.firstChild) svg.innerHTML = '<g></g>'; svg.firstChild.innerHTML = out; svg.setAttribute('aria-label', next ? `Next: ${next.what} at ${pretty(next.m)}` : 'Nothing left today'); }
-  Object.assign(svg.firstChild.style, {transform: `translate(${x}px,${y}px) scale(${r / 100})`, opacity: booted || over ? 1 : 0}); svg.style.setProperty('--t', `${size}px`);
+  Object.assign(svg.firstChild.style, {transform: `translate(${x}px,${y}px) scale(${r / 100})`, opacity: booted ? 1 : 0}); svg.style.setProperty('--t', `${size}px`);
 }
 function focus(id) { focused = $(`#p-${id}`) ? id : null; body.classList.toggle('focusing', !!focused); all('.side .panel').forEach(p => p.classList.toggle('busy', p.id === `p-${focused}`)); }
 const ABOUT = [['school', /grade|class|homework|assignment|test\b|quiz|essay|\bdue\b|study/i], ['today', /today|tonight|schedule|calendar|remind|tomorrow|next\b|busy|when\b/i], ['messages', /text|message|e-?mail|inbox/i], ['mac', /battery|memory|cpu|storage/i], ['music', /music|song|playlist|spotify|playing/i]];
@@ -147,18 +144,18 @@ const about = text => ABOUT.find(([id, words]) => words.test(text) && data(id) !
 // ---- the sphere
 function place(jump) {
   const box = $('.screen:not([hidden]) .corebox')?.getBoundingClientRect(); if (!box || !box.width) return;
-  const r = overlay() ? 88 : Math.min(box.width / (innerWidth > 980 ? 3.7 : 4), box.height / 3.62), x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const r = Math.min(box.width / (innerWidth > 980 ? 3.7 : 4), box.height / 3.62), x = box.x + box.width / 2, y = box.y + box.height / 2;
   holo.at(x, y, r, jump); Object.assign($('#core').style, {left: `${x - r * 1.15}px`, top: `${y - r * 1.15}px`, width: `${r * 2.3}px`, height: `${r * 2.3}px`}); wires(); clockface();
 }
 let mx = 0, my = 0, tx = 0, ty = 0;
 addEventListener('pointermove', e => { if (still || choices.calm || e.pointerType === 'touch') return; tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; holo.mouse = {x: tx, y: ty}; });
-if (bridge && !over) { addEventListener('blur', () => { holo.fps = 20; }); addEventListener('focus', () => { holo.fps = 60; }); }  // behind another window, it can take it easy
+if (bridge) { addEventListener('blur', () => { holo.fps = 20; }); addEventListener('focus', () => { holo.fps = 60; }); }  // behind another window, it can take it easy
 (function loop() {
   requestAnimationFrame(loop);
   if (Math.abs(tx - mx) + Math.abs(ty - my) > .004) { mx += (tx - mx) * .07; my += (ty - my) * .07; body.style.setProperty('--mx', mx.toFixed(3)); body.style.setProperty('--my', my.toFixed(3)); if (screen === 'home') wires(); }
   if (loop.n = (loop.n | 0) + 1, loop.n % 3) return;
   const talking = /thinking|speaking|working/.test(live.state), old = new Map(holo.beams.map(b => [b.id, b.on]));
-  holo.beams = innerWidth > 980 && !overlay() ? pins().map(p => { const goal = p.id === focused ? 1 : p.id === 'job' && (talking || sample()) ? .5 : talking ? .22 : 0, on = old.get(p.id) || 0; return {...p, on: on + (goal - on) * .14}; }) : [];
+  holo.beams = innerWidth > 980 ? pins().map(p => { const goal = p.id === focused ? 1 : p.id === 'job' && (talking || sample()) ? .5 : talking ? .22 : 0, on = old.get(p.id) || 0; return {...p, on: on + (goal - on) * .14}; }) : [];
 })();
 
 // ---- words
@@ -168,7 +165,7 @@ function speak(text, you, secs) {
   const html = still || !text ? esc(text) : text.split(' ').map(x => { const at = gone * each; gone += x.length + 1; return `<i style="animation-delay:${at.toFixed(2)}s">${esc(x)} </i>`; }).join('');
   all('.words').forEach(w => { if (you !== undefined) $('.you', w).textContent = you; $('.say', w).innerHTML = html; });
 }
-function rest() { if (live.state === 'idle' && !overlay() && (!live.note || /^(Ready|Waking up)$/.test(live.note))) speak(greeting(), ''); }
+function rest() { if (live.state === 'idle' && (!live.note || /^(Ready|Waking up)$/.test(live.note))) speak(greeting(), ''); }
 
 // ---- the top of the screen
 function top() {
@@ -253,7 +250,7 @@ const SCREENS = {
     const line = (a, b, c) => `<div class="line"><div>${a}<p>${b}</p></div><div class="do">${c}</div></div>`, c = live.claude, limit = c?.left == null ? '' : `<div>${row(`Claude limit, ${c.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${c.left}% left`, '')}<div style="margin:9px 0">${bar(c.left, 10)}</div><p class="soft" style="font-size:14px">Resets ${esc(c.until)}. Below 10%, Qwen4 takes over and Vector tells you.</p></div>`, column = (span, ...list) => `<div class="${span} column">${list.join('')}</div>`;
     return aside('Controls', 'Changes are saved right away.') + `<div class="main"><div class="cols">${column('c7',
       plain('On your screen',
-        line('Panels over your desktop', 'They fade in when you talk and fade out when Vector’s done. You can also say “panels off” or “panels on”.', toggle('panels', 'Panels over your desktop')) +
+        line('Pop-ups on your screen', 'They fade in from the orb with what you asked about. Drag one to move it, flick it to throw it away, or say “keep that up” or “clear the screen”.', toggle('panels', 'Pop-ups on your screen')) +
         line('Orb', 'It’s always there. Choose its corner.', pickOne('corner', {bottom_right: 'Bottom right', bottom_left: 'Bottom left', top_right: 'Top right', top_left: 'Top left'}, choices.corner, 'data-choice="corner" aria-label="Orb corner"')) +
         line('Calmer motion', 'Turns off the depth effect, the text effect and the moving edges.', toggle('calm', 'Calmer motion')) +
         (bridge ? line('Sample data', 'Fills every panel with a made-up school day, so you can see the finished look.', toggle('sample', 'Sample data')) : ''), 'big'),
@@ -264,7 +261,7 @@ const SCREENS = {
       bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), '') : '')}
       ${column('c5',
       plain('Which brain', line('Who answers', 'Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + line('Let Qwen4 sleep', 'Frees several gigabytes. It wakes up in about ten seconds when Claude can’t answer.', toggle('nap', 'Let Qwen4 sleep until it is needed')) + limit, 'big'),
-      plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Voice', bridge ? 'You’ll hear a sample when you pick one.' : 'All of them are British.', pickOne('voice', {bm_george: 'George', bm_daniel: 'Daniel', bm_fable: 'Fable', bm_lewis: 'Lewis', bf_emma: 'Emma', bf_isabella: 'Isabella', bf_alice: 'Alice', bf_lily: 'Lily'}, choices.voice, 'data-choice="voice" aria-label="Voice"')) + line('Pace', 'How fast it talks.', pickOne('pace', {slower: 'Slower', normal: 'Normal', faster: 'Faster'}, choices.pace, 'data-choice="pace" aria-label="Pace"')) + line('Talk key', 'Hold it in any app, talk, then let go.', pickOne('talk', {right_option: 'Right Option', right_command: 'Right Command', right_control: 'Right Control'}, choices.talk, 'data-choice="talk" aria-label="Talk key"')) + line('“Hey Vector”', 'Listens for its name all the time, on this Mac only. macOS shows an orange dot while the mic is on.', toggle('wake', 'Listen for Hey Vector')) + line('Gmail alerts', 'Looks for new mail every ten minutes while you’re using the Mac, with Claude’s smallest model.', toggle('mail', 'Gmail alerts')) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), ''),
+      plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Voice', bridge ? 'You’ll hear a sample when you pick one.' : 'All of them are British.', pickOne('voice', {bm_george: 'George', bm_daniel: 'Daniel', bm_fable: 'Fable', bm_lewis: 'Lewis', bf_emma: 'Emma', bf_isabella: 'Isabella', bf_alice: 'Alice', bf_lily: 'Lily'}, choices.voice, 'data-choice="voice" aria-label="Voice"') + (bridge ? '<button data-tell="try_voice">Try it</button>' : '')) + line('Pace', 'How fast it talks.', pickOne('pace', {slower: 'Slower', normal: 'Normal', faster: 'Faster'}, choices.pace, 'data-choice="pace" aria-label="Pace"')) + line('Talk key', 'Hold it in any app, talk, then let go.', pickOne('talk', {right_option: 'Right Option', right_command: 'Right Command', right_control: 'Right Control'}, choices.talk, 'data-choice="talk" aria-label="Talk key"')) + line('“Hey Vector”', 'Listens for its name all the time, on this Mac only. macOS shows an orange dot while the mic is on.', toggle('wake', 'Listen for Hey Vector')) + line('Gmail alerts', 'Looks for new mail every ten minutes while you’re using the Mac, with Claude’s smallest model.', toggle('mail', 'Gmail alerts')) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), ''),
       plain('Hidden from Claude', `<p class="soft">Claude never sees these apps, or tabs with these names. Texts and passwords are always on the list. Notes your second brain made from texts have their own switch, under Second brain.</p><div class="people">${['Messages', 'WhatsApp', 'Password apps', 'Banking'].map(b => `<span class="fixed">${b}</span>`).join('')}${choices.blocked.map(b => `<button data-unblock="${esc(b)}" aria-label="Remove ${esc(b)}">${esc(b)} ×</button>`).join('')}<form data-form="block"><input id="block" placeholder="Add an app" aria-label="Add an app to hide"></form></div>`, ''),
       plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), ''))}</div></div>`; },
 };
@@ -407,7 +404,7 @@ document.addEventListener('submit', e => { e.preventDefault(); const kind = e.ta
 let holding = false; const hold = on => { if (on !== holding) { holding = on; tell('talk', on); } }, core = $('#core');
 core.addEventListener('pointerdown', e => { e.preventDefault(); core.setPointerCapture(e.pointerId); hold(true); }); for (const n of ['pointerup', 'pointercancel']) core.addEventListener(n, () => hold(false));
 const typing = e => e.target.closest?.('input,select,textarea,[role=switch],nav button,.main button,form button');
-addEventListener('keydown', e => { if (e.code === 'Space' && !typing(e)) { e.preventDefault(); if (!e.repeat) hold(true); } if (e.key === 'Escape') { tell('stop'); } }); addEventListener('keyup', e => { if (e.code === 'Space' && holding) { e.preventDefault(); hold(false); } }); addEventListener('blur', () => { hold(false); if (!over) holo.fps = 30; }); addEventListener('focus', () => holo.fps = 60);
+addEventListener('keydown', e => { if (e.code === 'Space' && !typing(e)) { e.preventDefault(); if (!e.repeat) hold(true); } if (e.key === 'Escape') { tell('stop'); } }); addEventListener('keyup', e => { if (e.code === 'Space' && holding) { e.preventDefault(); hold(false); } }); addEventListener('blur', () => { hold(false); holo.fps = 30; }); addEventListener('focus', () => holo.fps = 60);
 
 // ---- things to try, what's ready while it wakes up, and the bottom bar's curve
 const READY = {ears: 'Hearing', voice: 'Voice', brain: 'Qwen4'}, ready = {};
@@ -438,14 +435,7 @@ const HEAR = {
   level(v) { holo.voice = v; },
   heard(text) { if (live.turn) { live.turn.title = text; } live.talks = [...live.talks, {you: text, say: '', at: pretty(minute())}].slice(-60); speak('', text); if (bridge) { layout(); focus(about(text)); } },
   pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); if (live.talks.length) live.talks.at(-1).brain = live.turn.brain; live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
-  step(text) { step(text); if (overlay() && /^(Looking at your screen|Reading the window)/.test(text) && !still) { const s = document.createElement('div'); s.id = 'scan'; body.append(s); setTimeout(() => s.remove(), 1500); } },
-  // What it's about to press or type in, marked on your screen before it happens
-  target(t) {
-    $('#reticle')?.remove(); $('#wires .aim')?.remove(); if (!t || !overlay()) return; const r = document.createElement('div'), {x, y, r: size} = holo.goal, cx = t.x + t.w / 2, cy = t.y + t.h / 2, a = Math.atan2(cy - y, cx - x), pad = 9;
-    r.id = 'reticle'; if (t.ask) r.className = 'waits'; r.style.cssText = `left:${t.x - pad}px;top:${t.y - pad}px;width:${t.w + pad * 2}px;height:${t.h + pad * 2}px`; body.append(r);
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path'); line.setAttribute('class', t.ask ? 'aim waits' : 'aim'); line.setAttribute('pathLength', 1); line.setAttribute('d', `M${x + Math.cos(a) * size * 1.98} ${y + Math.sin(a) * size * 1.98}L${cx - Math.cos(a) * Math.min(t.w, t.h) / 2} ${cy - Math.sin(a) * Math.min(t.w, t.h) / 2}`); $('#wires').append(line); holo.pulse?.();
-    if (!t.ask) setTimeout(() => { r.remove(); line.remove(); }, 1500);
-  },
+  step,
   did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
   mind(d) { live.mind = d; if (screen === 'mind') openMind(); },
   mind_pile(d) { live.mind_pile = d; if (screen === 'mind' && mindMode === 'tree') { tree?.flag(d.suggest.map(x => x.name)); mindSides(); } },
@@ -481,10 +471,7 @@ const HEAR = {
   choices(c) { const was = choices.sample; choices = {...choices, ...c}; body.classList.toggle('calm', !!choices.calm); top(); if (was !== choices.sample) layout.key = ''; layout(); fill('setup'); if (screen === 'controls') redraw('controls'); },
   alerts(a) { alerts = a; if (screen === 'alerts') redraw('alerts'); }, screen: go,
   alert(a) { if (a.how === 'ignore') return; const c = document.createElement('div'); c.className = 'card'; c.innerHTML = `<section class="panel on"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><div style="padding:13px 16px"><div class="row"><b>${esc(a.who)}</b><span class="soft">${esc(a.app)}</span></div><div>${esc(a.text)}</div></div></section>`; $('#cards').append(c); frame($('.panel', c)); if (live.state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = live.state; }, 1600); } setTimeout(() => c.remove(), 8000); },
-  // The panels over your desktop grow out of the orb, and shrink back into it.
-  open(from) { body.classList.add('open'); layout.key = ''; layout(false); holo.start(); if (from) { holo.at(from.x, from.y, from.r, true); holo.formed = 1; } holo.glide = 7; place(); reveal($('[data-name=home]'), 70); },
-  close(to) { body.classList.remove('open'); all('.panel').forEach(p => p.classList.remove('on')); $('#wires').classList.remove('on'); if (to) { holo.glide = 9; holo.at(to.x, to.y, to.r); } speak('', ''); },
-  rest() { holo.stop(); }, setup(all_) { for (const [k, v] of Object.entries(all_)) k in HEAR ? HEAR[k](v) : live[k] = v; },
+  setup(all_) { for (const [k, v] of Object.entries(all_)) k in HEAR ? HEAR[k](v) : live[k] = v; },
 };
 function hear(topic, value) { HEAR[topic]?.(value); } window.hear = hear;
 
@@ -496,10 +483,10 @@ function begin() { if (booted) return; booted = true; holo.form = 1; holo.pulse?
 $('#nav').innerHTML = Object.entries(nav).map(([k, v]) => `<button data-go="${k}" aria-current="${k === 'home'}">${v}</button>`).join('') + '<button class="stop" data-tell="stop">Stop</button><svg aria-hidden="true"></svg>';
 function boot(left) {
 if (left?.choices) { choices = {...choices, ...left.choices}; alerts = left.alerts; $('#ask').value = left.typed || ''; }
-if (over) body.className = 'overlay'; if (window.VECTOR?.mac) body.classList.add('mac');
+if (window.VECTOR?.mac) body.classList.add('mac');
 layout(false); top(); hints(); bend(); setInterval(() => { top(); for (const k of ['today']) fill(k); }, 5000);
-const moved = () => { place(!over); fit(); all('.panel').forEach(frame); top(); bend(); }; new ResizeObserver(moved).observe(body); addEventListener('scroll', () => place(true), {passive: true}); addEventListener('resize', moved);
-place(true); holo.formed = 0; holo.form = bridge && !over ? .55 : 1; if (!over) holo.start();
+const moved = () => { place(true); fit(); all('.panel').forEach(frame); top(); bend(); }; new ResizeObserver(moved).observe(body); addEventListener('scroll', () => place(true), {passive: true}); addEventListener('resize', moved);
+place(true); holo.formed = 0; holo.form = bridge ? .55 : 1; holo.start();
 if (!bridge) { live.state = holo.state = 'working'; setTimeout(() => { holo.state = 'idle'; HEAR.state('idle'); begin(); }, still ? 0 : 1300); $('.mid').insertAdjacentHTML('beforeend', '<p class="soft" style="font-size:14px">A preview that acts out a few questions. The real one is on your Mac.</p>'); const h = left?.screen || location.hash.slice(1); if (nav[h] && h !== 'home') setTimeout(() => go(h), still ? 0 : 1500); }
 window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'home'));
 if (bridge) tell('ready');

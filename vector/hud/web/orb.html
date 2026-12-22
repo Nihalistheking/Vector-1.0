@@ -10,8 +10,6 @@ canvas{position:fixed;width:240px;height:240px;background:radial-gradient(circle
 #box>*{margin:0;padding:11px 16px;background:linear-gradient(140deg,rgba(12,62,84,.95),rgba(2,15,22,.95) 60%);clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);transition:opacity .3s,transform .3s}
 #box>.off{opacity:0;transform:translateY(8px)}
 body.away canvas{opacity:0}
-button{font:inherit;color:#f0fbff;min-height:38px;padding:0 18px;margin:11px 8px 0 0;border:0;background:rgba(110,215,250,.26);box-shadow:inset 0 0 0 1px rgba(127,224,255,.45);cursor:pointer}button:hover{background:rgba(110,215,250,.45)}
-.q{font-size:16px;line-height:1.3}.q small{display:block;color:#96c1d1;font-size:14px;margin-top:3px}
 b{font-weight:600}span{color:#96c1d1;float:right;margin-left:12px}
 </style>
 </head>
@@ -37,11 +35,7 @@ const HEAR = {
   caption(text) { if (!text || !captions) return fade(0); say.textContent = text; say.classList.remove('off'); fade(2500 + text.length * 70); },
   alert(a) { if (a.how === 'ignore') return; const c = document.createElement('div'), who = document.createElement('b'), app = document.createElement('span'), text = document.createElement('div'); who.textContent = a.who; app.textContent = a.app; text.textContent = a.text; text.style.clear = 'both'; c.append(who, app, text); c.className = 'off'; box.append(c); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.remove('off'))); if (holo && state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = state; }, 1600); } setTimeout(() => { c.classList.add('off'); setTimeout(() => c.remove(), 400); }, 8000); },
   show(on) { document.body.classList.toggle('away', !on); if (holo) on ? holo.start() : holo.stop(); if (!on) say.classList.add('off'); },
-  ask(q) {
-    $('question')?.remove(); if (!q) return; const c = document.createElement('div'), words = document.createElement('div'), more = document.createElement('small'); c.id = 'question'; words.className = 'q'; words.textContent = q.text; more.textContent = q.detail; words.append(more); c.append(words);
-    for (const [label, yes] of [['Yes', true], ['No', false]]) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => window.webkit?.messageHandlers?.vector?.postMessage(JSON.stringify({what: 'answer', value: yes})); c.append(b); }
-    box.append(c); holo?.pulse?.();
-  },
+  pulse() { if (holo && state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = state; }, 1600); } },
 };
 window.hear = (topic, value) => HEAR[topic]?.(value);
 corner('bottom_right'); if (holo) { holo.formed = 0; holo.form = 1; holo.start(); }

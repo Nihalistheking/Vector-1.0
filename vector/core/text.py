@@ -52,32 +52,43 @@ class Sentences:
         return text
 
 
-def without_working(pieces, started=lambda: None):
-    """Passes an answer through, minus anything between <work> and </work>."""
-    text, inside = "", False
+def without(pieces, name: str, opened=lambda: None, got=lambda inside: None):
+    """Passes an answer through, minus anything between <name> and </name>. `got` is given what was inside each one."""
+    text, inside, held = "", False, []
     for piece in pieces:
         text += piece
         while True:
-            tag = "</work>" if inside else "<work>"
+            tag = f"</{name}>" if inside else f"<{name}>"
             before, found, after = text.partition(tag)
             if not found:
                 break
-            if not inside:
+            if inside:
+                got("".join(held) + before)
+                held = []
+            else:
                 if before:
                     yield before
-                started()
+                opened()
             text, inside = after, not inside
         # Hold back an ending that could be the start of a tag.
         keep = next((n for n in range(min(len(tag) - 1, len(text)), 0, -1) if tag.startswith(text[-n:])), 0)
         ready, text = text[:len(text) - keep], text[len(text) - keep:]
-        if ready and not inside:
-            yield ready
+        if ready:
+            if inside:
+                held.append(ready)
+            else:
+                yield ready
     if text and not inside:
         yield text
 
 
+def without_working(pieces, started=lambda: None):
+    """Passes an answer through, minus the notes a brain made while working it out."""
+    return without(pieces, "work", started)
+
+
 def strip_working(text: str) -> str:
-    return re.sub(r"<work>.*?(</work>|$)", "", text, flags=re.S).strip()
+    return re.sub(r"<(work|card)>.*?(</\1>|$)", "", text, flags=re.S).strip()
 
 
 def speakable(text: str) -> str:

@@ -16,6 +16,7 @@ from threading import Lock, Thread
 
 import numpy as np
 
+from ..voice.speakers import sound
 from .base import SAMPLE_RATE
 
 log = logging.getLogger("vector.wake")
@@ -55,7 +56,17 @@ class Wake:
         self._frames: Queue = Queue()
         self._lock = Lock()
         self.level = 0.0
+        self._was_on = False
         self._start_over()
+        sound.add(self)
+
+    def let_go(self) -> None:
+        self._was_on = self.on
+        self.stop()
+
+    def carry_on(self) -> None:
+        if self._was_on:
+            self.start()
 
     def _start_over(self) -> None:
         self._mode = "quiet"      # quiet, checking, ignoring, taking or waiting
@@ -70,7 +81,7 @@ class Wake:
 
     def start(self) -> None:
         import sounddevice as sd
-        with self._lock:
+        with sound.using(), self._lock:
             if self._stream:
                 return
             self._talking = self._talking or Talking()
@@ -82,13 +93,14 @@ class Wake:
         log.info("Listening for its name")
 
     def stop(self) -> None:
-        with self._lock:
-            stream, self._stream = self._stream, None
-        if stream:
-            stream.stop()
-            stream.close()
-            self._frames.put(None)
-            log.info("Stopped listening for its name")
+        with sound.using():
+            with self._lock:
+                stream, self._stream = self._stream, None
+            if stream:
+                stream.stop()
+                stream.close()
+                self._frames.put(None)
+                log.info("Stopped listening for its name")
 
     def _work(self, frames: Queue) -> None:
         while (frame := frames.get()) is not None:
