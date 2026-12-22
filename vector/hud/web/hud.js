@@ -237,6 +237,7 @@ const SCREENS = {
         line('Calmer motion', 'Turns off the depth effect, the text effect and the moving edges.', toggle('calm', 'Calmer motion')) +
         (bridge ? line('Sample data', 'Fills every panel with a made-up school day, so you can see the finished look.', toggle('sample', 'Sample data')) : ''), 'big'),
       plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a.startsWith('StudentVUE') && bridge && !live.school ? '<button data-go="school">Connect</button>' : a === 'Claude' && bridge && !live.claude?.on ? '<button data-tell="sign_in">Sign in</button>' : 'Working now')}</span></div>`).join(''), ''),
+      bridge ? plain('Check everything', `${live.checks ? live.checks.list.map(c => `<div class="row"><span><i class="dot${c.works ? '' : ' bad'}"></i>${esc(c.what)}</span><span class="${c.works ? 'soft' : 'warn'}" style="white-space:normal;max-width:62%">${esc(c.words)}</span></div>`).join('') : '<p class="soft">Tries every part for real. Calculator and TextEdit open behind your windows for a moment, then close.</p>'}<button data-tell="check"${live.checks && !live.checks.done ? ' disabled' : ''}>${live.checks ? live.checks.done ? 'Check again' : 'Checking…' : 'Check everything'}</button>`, '') : '',
       bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), '') : '')}
       ${column('c5',
       plain('Which brain', line('Who answers', 'Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + line('Let Qwen4 sleep', 'Frees several gigabytes. It wakes up in about ten seconds when Claude can’t answer.', toggle('nap', 'Let Qwen4 sleep until it is needed')) + limit, 'big'),
@@ -348,6 +349,7 @@ const HEAR = {
   // Drop a file anywhere on the window
   drag(on) { body.classList.toggle('dragging', on); holo.state = on ? 'listening' : live.state; if (on) speak('Drop it here', ''); else if (live.state === 'idle') { live.note = ''; rest(); } },
   dropped(d) { if (screen !== 'home') go('home'); holo.pulse?.(); live.note = `What should I do with ${d.name}?`; speak(live.note, ''); const box = $('.hints'); box.className = 'hints'; box.innerHTML = ['Check it for mistakes', 'Explain it simply', 'Quiz me on it', 'Summarize it'].map(q => `<button data-ask="${q}">${q}</button>`).join(''); },
+  checks(d) { live.checks = d; if (screen === 'controls') redraw('controls'); },
   routines(list) { live.routines = list; if (screen === 'alerts') redraw('alerts'); },
   music(d) { live.music = d; layout(); fill('music'); },
   memory(list) { live.memory = list; if (screen === 'activity') redraw('activity'); },

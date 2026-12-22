@@ -19,6 +19,7 @@ import objc
 import Quartz as Q
 from PyObjCTools import AppHelper
 
+from . import selftest
 from .brain.switchboard import Switchboard
 from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
@@ -78,7 +79,7 @@ class VectorApp(F.NSObject):
         self.hud.hear("alerts", self.alerts.rules)
         self.hud.hear("memory", Notebook(config.DATA / "memory.md").facts())
         self.chimes, self.stats = Chimes(), MacStats()
-        self.state, self.reading, self.permitted, self.lastSaid = "loading", None, None, ""
+        self.state, self.reading, self.checking, self.permitted, self.lastSaid = "loading", None, None, None, ""
 
         self.bus = Bus()
         self.mic, self.player = Microphone(), Player()
@@ -430,6 +431,9 @@ class VectorApp(F.NSObject):
                 self.hud.hear("dropped", {"name": Path(good[0]).name if len(good) == 1 else f"those {len(good)} files"})
             else:
                 self.hud.hear("caption", "I can't open that one.")
+        elif what == "check" and not (self.checking and self.checking.is_alive()):
+            self.checking = Thread(target=self.checkEverything, name="check", daemon=True)
+            self.checking.start()
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -455,6 +459,19 @@ class VectorApp(F.NSObject):
                 self.session.nap(value)
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
+
+    @objc.python_method
+    def checkEverything(self) -> None:
+        """Because you pressed the button under Controls. It opens Calculator and TextEdit behind everything for a moment."""
+        cloud, local = self.brains.cloud, self.brains.brain
+        found = [("Talk key", bool(self.keys.start()), "Hold Right Option in any app"), ("Claude", bool(cloud and cloud.check_sign_in()), "Signed in with your plan" if cloud and cloud.signed_in else "Sign in under Connections"),
+                 ("Qwen4", local.ready, "Ready" if local.ready else "Still waking up")]
+        show = lambda done: AppHelper.callAfter(self.hud.hear, "checks", {"done": done, "list": [{"what": w, "works": ok, "words": s} for w, ok, s in found]})
+        show(False)
+        for result in selftest.checks():
+            found.append(result)
+            show(False)
+        show(True)
 
     @objc.python_method
     def memoryChanged(self) -> None:

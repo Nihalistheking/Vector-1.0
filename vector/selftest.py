@@ -1,6 +1,7 @@
-"""Checks what only works with Vector's own permissions, without opening its window. Results are yes, no and counts, never what anything says.
+"""Checks that everything really works on this Mac, using only what it opens itself.
 
-Only runs when VECTOR_SELFTEST holds the path of a file to write the results to.
+The app runs it when you press "Check everything" under Controls. With VECTOR_SELFTEST set to a file, it runs on its own
+with nothing on screen and writes the results there. Results are yes, no and counts, never what anything says.
 """
 from __future__ import annotations
 
@@ -9,90 +10,103 @@ import os
 import subprocess
 import time
 import traceback
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 
-def run() -> None:
+def checks() -> Iterator[tuple[str, bool, str]]:
+    """(what, whether it works, a few words) for each thing, as it finishes."""
     import AppKit as A
 
     from .core import permissions
     from .hands import mac, safety, screen
     from .hands.day import Day
-    from .hands.inbox import MESSAGES, WHATSAPP, Messages, Names, WhatsApp
+    from .hands.inbox import MESSAGES, WHATSAPP, Messages, WhatsApp
 
-    found: dict = {}
-
-    def check(name: str, do) -> None:
+    def attempt(what: str, do: Callable[[], tuple[bool, str]]) -> tuple[str, bool, str]:
         try:
-            found[name] = do()
+            return what, *do()
+        except (mac.Trouble, OSError) as e:
+            return what, False, str(e)
         except Exception as e:
-            found[name] = f"{type(e).__name__}: {str(e)[:140]}"
-        Path(os.environ["VECTOR_SELFTEST"]).write_text(json.dumps(found, indent=1))  # as it goes, so a check that hangs shows itself
+            return what, False, f"{type(e).__name__}: {str(e)[:100]}"
 
-    check("permissions", lambda: {p["title"]: p["on"] for p in permissions.state()})
-    check("may work in", lambda: {name: permissions.may_control(bundle) for bundle, name in permissions.APPS.items()})
-    check("finder answers", lambda: bool(mac.script('tell application "Finder" to get name of startup disk')))
-    check("chrome windows", lambda: int(mac.script('tell application "Google Chrome" to count windows')) if A.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.google.Chrome") else "not open")
-    check("volume", lambda: 0 <= int(mac.script("output volume of (get volume settings)")) <= 100)
-    check("your week", lambda: len(Day().refresh() or []))
-    check("contacts", lambda: len(Names()._read()))
-    for source in (Messages(MESSAGES), WhatsApp(WHATSAPP)):
-        check(f"{source.app} readable", lambda source=source: len(source.recent(3)))
+    running = A.NSRunningApplication.runningApplicationsWithBundleIdentifier_
 
-    def with_app(name: str, bundle: str, do):
-        """Opens an app behind everything, tries something in it, and closes it again if it wasn't open before."""
-        running = A.NSRunningApplication.runningApplicationsWithBundleIdentifier_
-        was_open = bool(running(bundle))
-        if was_open:
-            return "left alone, because it was already open"
+    def with_app(name: str, bundle: str, do: Callable[[int], tuple[bool, str]]) -> tuple[bool, str]:
+        """Opens an app behind everything, tries something in it, and closes it again."""
+        if running(bundle):
+            return False, f"{name} was already open, so I left it alone. Close it and check again."
         subprocess.run(["/usr/bin/open", "-g", "-a", name], check=False)
         until = time.monotonic() + 12
         while time.monotonic() < until and not (running(bundle) and screen.peek(running(bundle)[0].processIdentifier()).title):
-            time.sleep(.5)
+            time.sleep(.4)
         try:
             return do(running(bundle)[0].processIdentifier())
         finally:
-            running(bundle)[0].forceTerminate()  # nothing in it but the test
+            if running(bundle):
+                running(bundle)[0].forceTerminate()  # nothing in it but the test
 
-    def pressable(view, *names):
+    def button(view, *names):
         return next((t for t in view.things.values() if t.label.lower() in names and safety.press(t.label, view.app, view.place)), None)
 
-    def sums(pid: int) -> dict:
+    def sums(pid: int) -> tuple[bool, str]:
         for names in (("7", "seven"), ("add", "+", "plus"), ("8", "eight"), ("equals", "=", "equal")):
-            button = pressable(screen.read(pid=pid), *names)
-            if button is None:
-                return {"found": False, "looking for": names[0], "labels": [t.label for t in screen.read(pid=pid).things.values()][:30]}
-            screen.press(button)
+            found = button(screen.read(pid=pid), *names)
+            if found is None:
+                return False, f"I couldn't find the {names[0]} button"
+            screen.press(found)
             time.sleep(.2)
-        return {"7 + 8 is 15": "15" in screen.read(pid=pid).text}
+        return ("15" in screen.read(pid=pid).text), "7 + 8 made 15 in Calculator"
 
-    def typing(pid: int) -> dict:
-        new = pressable(screen.read(pid=pid), "new document")
-        if new:
+    def typing(pid: int) -> tuple[bool, str]:
+        if new := button(screen.read(pid=pid), "new document"):
             screen.press(new)
             time.sleep(1.5)
-        view = screen.read(pid=pid)
-        page = next((t for t in view.things.values() if t.role == "AXTextArea"), None)
+        page = next((t for t in screen.read(pid=pid).things.values() if t.role == "AXTextArea"), None)
         if page is None:
-            return {"pressed New Document": bool(new), "found the page": False}
+            return False, "I couldn't find a page to type on"
         screen.type_into(page, "Typed by Vector.")
         time.sleep(.4)
-        return {"pressed New Document": bool(new), "typed and read it back": "Typed by Vector." in screen.read(pid=pid).text}
+        return "Typed by Vector." in screen.read(pid=pid).text, "Typed a line in TextEdit and read it back"
 
-    check("Calculator", lambda: with_app("Calculator", "com.apple.calculator", sums))
-    check("TextEdit", lambda: with_app("TextEdit", "com.apple.TextEdit", typing))
-    check("a picture of the screen", lambda: f"{len(screen.picture(safety.BLOCKED_APPS)) // 1000} KB")
-    found["finished"] = True
-    Path(os.environ["VECTOR_SELFTEST"]).write_text(json.dumps(found, indent=1))
-    time.sleep(15)  # so whatever started this can read the results before starting it again
+    def week() -> tuple[bool, str]:
+        items = Day().refresh()
+        return items is not None, f"{len(items or [])} things this week"
+
+    def texts() -> tuple[bool, str]:
+        able = []
+        for source in (Messages(MESSAGES), WhatsApp(WHATSAPP)):
+            try:
+                source.recent(1)
+                able.append(source.app)
+            except Exception:
+                continue
+        return bool(able), " and ".join(able) or "Turn on Full Disk Access above"
+
+    def seeing() -> tuple[bool, str]:
+        return len(screen.picture(safety.BLOCKED_APPS)) > 5000, "Took a picture of the screen, then threw it away"
+
+    yield "Allowed", True, ", ".join(p["title"] for p in permissions.state() if p["on"])
+    yield attempt("Calendar and reminders", week)
+    yield attempt("Presses buttons", lambda: with_app("Calculator", "com.apple.calculator", sums))
+    yield attempt("Types", lambda: with_app("TextEdit", "com.apple.TextEdit", typing))
+    yield attempt("Sees your screen", seeing)
+    yield attempt("Reads texts", texts)
+    yield attempt("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))
 
 
 def main() -> None:
     import faulthandler
-    notes = open(os.environ["VECTOR_SELFTEST"] + ".stuck", "a")
-    faulthandler.enable(notes)
-    faulthandler.dump_traceback_later(25, file=notes)
+    out = Path(os.environ["VECTOR_SELFTEST"])
+    faulthandler.enable(open(f"{out}.stuck", "a"))
+    found = []
     try:
-        run()
+        for what, works, words in checks():
+            found.append({"what": what, "works": works, "words": words})
+            out.write_text(json.dumps(found, indent=1))
+        found.append({"what": "finished"})
     except Exception:
-        Path(os.environ["VECTOR_SELFTEST"]).write_text(json.dumps({"stopped": traceback.format_exc()[-900:]}))
+        found.append({"stopped": traceback.format_exc()[-900:]})
+    out.write_text(json.dumps(found, indent=1))
+    time.sleep(15)  # so whatever started this can read the results before starting it again
