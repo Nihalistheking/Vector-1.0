@@ -27,7 +27,7 @@ const KINDS = {
   grades: c => { const box = el('div'); for (const g of c.items || []) { const r = el('div', g.low ? 'gauge low' : 'gauge'), bar = el('div', 'bar'); bar.style.setProperty('--to', clamp(g.value, 0, 100)); r.append(el('span', '', g.name), bar, el('b', '', g.shown)); box.append(r); } return [c.value && el('div', 'huge', c.value), c.label && el('p', 'soft', c.label), box, c.note && el('p', 'soft', c.note)]; },
   music: c => { const eq = el('div', c.playing ? 'eq' : 'eq off'); for (let i = 0; i < 34; i++) { const b = el('i'); b.style.setProperty('--n', (i * 7919 % 34)); eq.append(b); } return [el('p', 'big', c.track), el('p', 'soft', c.artist), eq, buttons([{text: 'Back', do: 'music', value: 'back'}, {text: c.playing ? 'Pause' : 'Play', do: 'music', value: c.playing ? 'pause' : 'play', main: true}, {text: 'Next', do: 'music', value: 'next'}])]; },
   message: c => [el('p', 'big', c.who), el('p', '', c.text), c.replies?.length && replies(c), c.buttons && buttons(c.buttons)],
-  job: c => { const t = el('div', c.part === undefined || c.part === null ? 'track busy' : 'track'), s = el('div', 'steps'); if (c.done) t.className = 'track'; t.style.setProperty('--to', c.done ? 100 : (c.part || 0) * 100); for (const x of (c.steps || []).slice(-3)) s.append(el('div', '', x)); return [el('p', 'big', c.what), s, t, c.note && el('p', 'soft', c.note), c.buttons && buttons(c.buttons)]; },
+  job: c => { const t = el('div', c.part === undefined || c.part === null ? 'track busy' : 'track'), s = el('div', 'doing'); if (c.done) t.className = 'track'; t.style.setProperty('--to', c.done ? 100 : (c.part || 0) * 100); for (const x of (c.steps || []).slice(-3)) s.append(el('div', '', x)); return [el('p', 'big', c.what), s, t, c.note && el('p', 'soft', c.note), c.buttons && buttons(c.buttons)]; },
   note: c => [web(c), c.about && el('p', '', c.about), ...(c.facts || []).slice(0, 4).map(f => el('p', 'fact', f)), c.links?.length && chips(c.links)],
   ask: c => [el('p', 'big', c.text), c.detail && el('div', 'quote', c.detail), buttons([{text: 'Yes', do: 'answer', value: true, main: true}, {text: 'No', do: 'answer', value: false}])],
   picture: c => { const i = el('img'); i.src = c.src; i.alt = c.title || ''; i.style.cssText = 'width:100%;display:block'; return [i, c.note && el('p', 'soft', c.note)]; },
@@ -54,8 +54,8 @@ function decode(node, text) {
 // One pop-up's life
 function pop(c) {
   if (!KINDS[c.kind] && c.id !== 'say') return; c.id ||= `${c.kind}:${c.title || ''}`; let k = cards.get(c.id);
-  if (k && !k.leaving) { k.data = c; fill(k); k.stay = c.stay ?? k.stay; k.left = k.stay; measure(k); layout(); return k; }
-  const box = el('section', `card new ${c.id === 'say' ? 'say' : c.kind}${c.warn ? ' warn' : ''}`), float = el('div', 'float'), inside = el('div', 'in'), tools = el('div', 'tools'); box.setAttribute('aria-label', c.title || 'Vector'); if (c.wide) box.style.setProperty('--w', `${c.wide}px`);
+  if (k && !k.leaving) { k.data = c; k.old = false; fill(k); k.stay = c.stay ?? k.stay; k.left = k.stay; measure(k); layout(); return k; }
+  const box = el('section', `card new ${c.id === 'say' ? 'say' : `is-${c.kind}`}${c.warn ? ' warn' : ''}`), float = el('div', 'float'), inside = el('div', 'in'), tools = el('div', 'tools'); box.setAttribute('aria-label', c.title || 'Vector'); if (c.wide) box.style.setProperty('--w', `${c.wide}px`);
   for (const [cls, text, act] of [['pin', 'Keep', 'pin'], ['x', 'Close', 'close']]) { const b = el('button', cls, text); b.dataset.tool = act; tools.append(b); }
   k = {id: c.id, data: c, box, inside, float, stay: c.stay ?? 9, left: c.stay ?? 9, born: performance.now(), w: 336, h: 100, x: 0, y: 0, moved: false, pinned: !!c.pinned};
   const frame = svg('svg', {class: 'frame'}), back = svg('svg', {class: 'back'}); k.frame = frame; k.back = back; float.append(back, el('div', 'glass'), frame, inside, el('div', 'scan'), tools); box.append(float); if (k.pinned) box.classList.add('pinned'); room.append(box);
@@ -75,10 +75,10 @@ function measure(k) {
   k.frame.replaceChildren(svg('path', {d: cut(w, h), pathLength: 1}), svg('path', {class: 'tab', d: `M${CUT + 9} .5H${CUT + 55}`, pathLength: 1}), svg('path', {class: 'tab', d: `M${w - CUT - 55} ${h - .5}H${w - CUT - 7}`, pathLength: 1})); k.back.replaceChildren(svg('path', {d: cut(w, h)}));
 }
 function drop(id, fling) {
-  const k = cards.get(id); if (!k || k.leaving) return; k.leaving = true; k.box.classList.remove('hover', 'held'); beam(k)?.classList.add('gone');
+  const k = cards.get(id); if (!k || k.leaving) return; k.leaving = true; k.box.classList.remove('hover', 'held'); k.beam?.classList.add('gone');
   if (fling) { k.box.classList.add('flung'); k.box.style.transform = `translate3d(${k.x + fling[0] * .35}px,${k.y + fling[1] * .35}px,-120px) rotateY(${clamp(fling[0] / 40, -50, 50)}deg) rotateX(${clamp(-fling[1] / 40, -40, 40)}deg)`; }
   else k.box.classList.add('out');
-  setTimeout(() => { k.box.remove(); beam(k)?.remove(); if (cards.get(id) === k) cards.delete(id); layout(); tell('pop_gone', id); if (!cards.size) tell('pop_none'); }, still ? 60 : fling ? 560 : 430);
+  setTimeout(() => { k.box.remove(); k.beam?.remove(); if (cards.get(id) === k) cards.delete(id); layout(); tell('pop_gone', id); if (!cards.size) tell('pop_none'); }, still ? 60 : fling ? 560 : 430);
 }
 
 // Where they go: the words beside the orb, everything else stacked above it
@@ -98,7 +98,6 @@ function place(k, x = k.x, y = k.y) {
   k.x = x; k.y = y; const s = k.box.style, lean = (x + k.w / 2) / innerWidth - .5; s.setProperty('--x', `${Math.round(x)}px`); s.setProperty('--y', `${Math.round(y)}px`); s.setProperty('--ry', `${(-lean * (k.id === 'say' ? 9 : 19)).toFixed(1)}deg`); s.setProperty('--rx', `${(((y + k.h / 2) / innerHeight - .5) * 7).toFixed(1)}deg`); s.setProperty('--from', lean > 0 ? '16px' : '-16px');
 }
 // The light that ties each one to the orb
-const beam = k => beams.querySelector(`[data-of="${CSS.escape(k.id)}"]`);
 function wire(k) {
   const right = orb.x > innerWidth / 2, low = orb.y > innerHeight / 2, r = orb.r + 9;
   if (k.moved) { const cx = clamp(orb.x, k.x, k.x + k.w), cy = clamp(orb.y, k.y, k.y + k.h), a = Math.atan2(cy - orb.y, cx - orb.x); return [`M${orb.x + Math.cos(a) * r} ${orb.y + Math.sin(a) * r}L${cx} ${cy}`, cx, cy]; }
@@ -107,11 +106,11 @@ function wire(k) {
   return [`M${orb.x} ${from}V${turn}L${rail} ${turn + (low ? -1 : 1) * Math.min(26, Math.abs(rail - orb.x))}V${y}H${x}`, x, y];
 }
 function drawBeam(k) {
-  const [d, x, y] = wire(k); let g = beam(k); if (!g) { g = svg('g', {'data-of': k.id}, svg('path', {class: 'under'}), svg('path', {class: 'glow'}), svg('path', {class: 'core'}), svg('path', {class: 'spark', opacity: 0}), svg('circle', {r: 3}), svg('circle', {class: 'ring', r: 6.5})); beams.append(g); }
+  const [d, x, y] = wire(k); let g = k.beam; if (!g) { g = k.beam = svg('g', {}, svg('path', {class: 'under'}), svg('path', {class: 'glow'}), svg('path', {class: 'core'}), svg('path', {class: 'spark', opacity: 0}), svg('circle', {r: 3}), svg('circle', {class: 'ring', r: 6.5})); beams.append(g); }
   g.querySelectorAll('path').forEach(p => p.setAttribute('d', d)); g.querySelectorAll('circle').forEach(c => { c.setAttribute('cx', x); c.setAttribute('cy', y); }); g.style.opacity = k.pinned || k.moved ? .28 : .8;
 }
 function spark(k, wait = 0) {
-  const g = beam(k); if (!g || still) return; const core = g.querySelector('.core'), glow = g.querySelector('.glow'), s = g.querySelector('.spark'), n = core.getTotalLength() || 1, go = {duration: 300, delay: wait, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'backwards'};
+  const g = k.beam; if (!g || still) return; const core = g.querySelector('.core'), glow = g.querySelector('.glow'), s = g.querySelector('.spark'), n = core.getTotalLength() || 1, go = {duration: 300, delay: wait, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'backwards'};
   for (const p of [core, glow]) p.animate([{strokeDasharray: `${n}`, strokeDashoffset: n}, {strokeDasharray: `${n}`, strokeDashoffset: 0}], go); g.querySelectorAll('circle').forEach(c => c.animate([{opacity: 0}, {opacity: 0, offset: .7}, {opacity: 1}], {duration: 420, delay: wait, fill: 'backwards'}));
   s.animate([{opacity: 1, strokeDasharray: `26 ${n + 40}`, strokeDashoffset: 26}, {opacity: 1, strokeDasharray: `26 ${n + 40}`, strokeDashoffset: -n + 20, offset: .92}, {opacity: 0, strokeDasharray: `26 ${n + 40}`, strokeDashoffset: -n}], {duration: 380, delay: wait});
 }
@@ -121,7 +120,7 @@ const talk = {you: '', was: '', now: '', secs: 0, steps: [], wave: false};
 function sayParts() {
   const out = []; if (talk.you) out.push(el('p', 'you', talk.you)); if (talk.was) out.push(el('p', 'was', talk.was));
   if (talk.now) { const p = el('p', 'now'), words = talk.now.split(/\s+/), all = Math.max(1, talk.now.length); let n = 0; words.forEach((w, i) => { const s = el('span', 'w', w); s.style.transitionDelay = `${(talk.secs * .96 * n / all).toFixed(2)}s`; n += w.length + 1; p.append(s, i < words.length - 1 ? ' ' : ''); }); out.push(p); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add('lit'))); if (!talk.secs) p.classList.add('lit'); }
-  else if (talk.steps.length) { const s = el('div', 'steps'); talk.steps.slice(-3).forEach(t => s.append(el('div', '', t))); out.push(s); }
+  else if (talk.steps.length) { const s = el('div', 'doing'); talk.steps.slice(-3).forEach(t => s.append(el('div', '', t))); out.push(s); }
   if (talk.wave) out.push(svg('svg', {class: 'wave', viewBox: '0 0 430 26', preserveAspectRatio: 'none'}, svg('path', {id: 'wavy', d: 'M0 13H430'}))); return out;
 }
 const say = () => pop({id: 'say', kind: 'say', stay: 4.5});
@@ -162,7 +161,7 @@ const HEAR = {
     else if (name === 'thinking') { talk.wave = false; if (was !== 'speaking') { hush(); talk.steps = ['Thinking']; } if (cards.has('say')) say(); }
     else if (name === 'stopped') { hush(); talk.wave = false; drop('say'); } else if (name === 'idle' || name === 'loading') { talk.wave = false; const k = cards.get('say'); if (k) { if (!talk.now && !k.pinned) drop('say'); else k.left = k.stay; } }
   },
-  heard(text) { hush(); talk.you = text; talk.wave = false; talk.steps = ['Thinking']; say(); },
+  heard(text) { for (const k of cards.values()) k.old = k.id !== 'say' && !k.pinned && !k.moved && !k.data.must && k.data.talk !== false; setTimeout(() => [...cards.values()].forEach(k => k.old && !k.leaving && !k.pinned && drop(k.id)), 450); hush(); talk.you = text; talk.wave = false; talk.steps = ['Thinking']; say(); },
   step(text) { if (state === 'idle') return; if (talk.steps.at(-1) !== text) talk.steps.push(text); talk.now = ''; talk.was = ''; say(); if (/^(Looking at your screen|Reading the window)/.test(text) && !still) { document.getElementById('sweep')?.remove(); const s = el('div'); s.id = 'sweep'; document.body.append(s); setTimeout(() => s.remove(), 1300); } },
   voice(s) { talk.secs = s; },
   caption(text) { if (!text) return; if (state !== 'speaking' && !cards.has('say') && state !== 'idle') return; if (told === text && talk.now === text) return; told = text; talk.was = talk.now; talk.now = text; if (state !== 'speaking') talk.secs = 0; say(); },

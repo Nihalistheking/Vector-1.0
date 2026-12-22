@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vector's pop-ups</title>
+<link rel="stylesheet" href="popups.css">
+<style>
+html{background:#c3d0da}body{background:linear-gradient(165deg,#e4ebf0,#bccad5 55%,#8fa5b5)}
+.paper{position:fixed;left:clamp(16px,6vw,110px);top:112px;width:min(840px,calc(100vw - 32px));height:min(620px,calc(100vh - 220px));background:#fff;border-radius:11px;box-shadow:0 26px 70px rgba(14,38,54,.34);color:#1d2a33;font:18px/1.7 Georgia,serif;padding:54px 7% 30px;overflow:hidden}
+.paper::before{content:'';position:absolute;left:18px;top:17px;width:12px;height:12px;border-radius:50%;background:#c9d2d8;box-shadow:20px 0 #c9d2d8,40px 0 #c9d2d8}.paper h1{font-size:27px;line-height:1.25;margin:0 0 14px;font-weight:600}.paper p{margin:0 0 14px;max-width:62ch}
+#holo{position:fixed;right:0;bottom:0;width:240px;height:240px;background:radial-gradient(circle at 65% 65%,rgba(1,12,19,.9) 0 46px,rgba(1,12,19,.55) 62px,transparent 82px)}
+nav{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px;background:#0a2b3b;z-index:60}nav button{min-height:44px;background:#12475f;font-size:15px}nav button:hover{background:#1c6d90}nav a{color:#bfe8f7;margin-left:auto;align-self:center;padding:10px 4px}
+</style>
+</head>
+<body>
+<nav aria-label="Try the pop-ups"><button data-play="next">What’s next?</button><button data-play="chem">How do I find the limiting reactant?</button><button data-play="grade">How am I doing in chem?</button><button data-play="timer">Set a timer</button><button data-play="text">Get a text</button><button data-play="quiet">Volume too low</button><button data-play="clear">Clear the screen</button><a href="index.html">Vector’s window</a></nav>
+<article class="paper"><h1>The Great Gatsby, chapter 4</h1><p>Your real screen stays bright and usable. Pick something above, and what Vector has to show draws itself in from the orb.</p><p>Drag a pop-up to move it. Flick it to throw it away. Press Keep and it stays.</p></article>
+<canvas id="holo" aria-hidden="true"></canvas>
+<svg id="beams" aria-hidden="true"></svg><main id="room" aria-live="polite"></main>
+<script src="core.js"></script>
+<script src="popups.js"></script>
+<script>
+'use strict';
+const holo = Hologram(document.getElementById('holo'), {points: 1500, traces: 60, rings: 'small', floor: false, dust: 0, dpr: 2, fps: 60, solid: 1, bloom: .8}); if (holo) { holo.at(156, 156, 46, true); holo.formed = 0; holo.form = 1; holo.start(); }
+const put = () => hear('orb', {x: innerWidth - 84, y: innerHeight - 84, r: 46}); put(); addEventListener('resize', put);
+const wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now() / 1000; let run = 0;
+const state_ = s => { if (holo) holo.state = s; hear('state', s); };
+const at = min => new Date(Date.now() + min * 6e4).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+async function talkIt(ask, answer, show) {
+  const me = ++run; state_('listening'); const wave = setInterval(() => { const v = .25 + Math.random() * .6; hear('level', v); if (holo) holo.voice = v; }, 90); await wait(900); clearInterval(wave); hear('level', 0); if (me !== run) return;
+  state_('thinking'); hear('heard', ask); await wait(420); if (me !== run) return; show?.forEach(c => hear('pop', c)); await wait(700); if (me !== run) return;
+  state_('speaking'); for (const line of answer) { const s = line.length * .058; hear('voice', s); hear('caption', line); const sway = setInterval(() => { if (holo) holo.voice = .2 + Math.random() * .6; }, 90); await wait(s * 1000 + 250); clearInterval(sway); if (me !== run) return; } if (holo) holo.voice = 0; state_('idle');
+}
+const PLAY = {
+  next: () => talkIt('What’s next?', ['Robotics is in forty two minutes, in Room 12.', 'After that it’s piano, and your lab report is due tonight.'], [{id: 'day', kind: 'day', title: 'Up next', corner: new Date().toLocaleDateString([], {weekday: 'long'}), next: 'Robotics practice', when: `At ${at(42)}, Room 12`, minutes: 42, items: [{text: 'Piano', side: at(132)}, {text: 'Lab report due', side: '11:59 PM'}]}]),
+  chem: () => talkIt('How do I find the limiting reactant?', ['Turn both reactants into moles, then see which one runs out first.', 'Want to try one with your homework numbers?'], [{id: 'claude', kind: 'steps', title: 'Finding the limiting reactant', stay: 16, items: ['Turn grams of each reactant into moles', 'Divide each by its number in the balanced equation', 'The smallest answer is the limiting reactant'], note: 'Whatever is left of the other one is the excess.'}]),
+  grade: () => talkIt('How am I doing in chem?', ['You’re at an 89.1 in chemistry, and climbing.', 'One good quiz would make it an A minus.'], [{id: 'class', kind: 'chart', line: true, title: 'Chemistry', corner: 'B+ 89.1', values: [84.2, 85.6, 85.1, 87.3, 88, 89.1], labels: ['Oct 2', '', 'Oct 30', '', 'Nov 24', 'Dec 18'], note: 'Last score: Titration lab, 19 of 20'}]),
+  timer: () => talkIt('Set a two minute timer for tea', ['Tea, two minutes, starting now.'], [{id: 'timer', kind: 'timer', title: 'Timer', name: 'Tea', length: 120, ends: now() + 120, stay: 0, talk: false}]),
+  text: () => { if (holo) { holo.state = 'alert'; setTimeout(() => { holo.state = 'idle'; }, 1600); } hear('pop', {id: 'from:Alex', kind: 'message', title: 'Messages', corner: 'Just now', who: 'Alex', text: 'did you finish the lab? can i see how you did number 4', stay: 14, talk: false, replies: ['yeah almost, i’ll send you a pic in a sec', 'not yet lol, wanna call and do it together?', 'finished it! number 4 is just moles over volume']}); },
+  quiet: () => hear('pop', {id: 'quiet', kind: 'text', warn: true, title: 'You can’t hear me', big: 'MacBook Pro Speakers are at 6%.', stay: 14, talk: false, buttons: [{text: 'Turn it up', do: 'turn_up', main: true}, {text: 'Leave it', do: 'stay_quiet'}]}),
+  clear: () => { run++; state_('idle'); hear('clear'); },
+};
+document.querySelector('nav').addEventListener('click', e => PLAY[e.target.dataset.play]?.());
+document.addEventListener('pointermove', e => hear('mouse', [e.clientX, e.clientY])); window.demoTell = () => {};
+if (!/still/.test(location.hash)) setTimeout(PLAY.next, 900);
+</script>
+</body>
+</html>
