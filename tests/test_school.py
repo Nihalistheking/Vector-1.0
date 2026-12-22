@@ -58,9 +58,45 @@ def test_due_dates_and_the_screen():
     assert [(w.name, w.due.day) for w in cal][0] == ("Lab report", 22) and cal[1].name == "Reading quiz, ch 4" and len(cal) == 2
     v = s.for_screen(courses, cal, TODAY); assert v["gpa"] == "3.50" and [c["name"] for c in v["classes"]] == ["Chemistry", "US History"] and v["classes"][0]["last"] == "Quiz 9, 17 of 20"
     assert [d["what"] for d in v["due"]] == ["Lab report", "Reading quiz, ch 4"], "the lab report is only listed once" 
-    assert v["due"][0]["when"] == "Tomorrow" and v["due"][0]["soon"] and v["test"]["name"] == "Chemistry" and "1.6" not in str(v["noticed"])
+    assert v["due"][0]["when"] == "Tomorrow" and v["due"][0]["soon"] and v["tests"][v["test"]]["name"] == "Chemistry" and "1.6" not in str(v["noticed"])
     words = s.in_words(courses, cal, TODAY); assert "Chemistry: 88.4% B+ (recent:" in words and "93 for 90%" in words and "Due: Lab report tomorrow" in words
     with pytest.raises(s.SchoolTrouble, match="isn't a calendar"): s.fetch_calendar("https://x.example.org", TODAY, lambda url: "<html>")
 
 
 def test_it_can_only_read(): assert not [n for n in dir(s) if any(w in n.lower() for w in ("submit", "upload", "post", "hand_in"))]
+
+
+def random_course(r):
+    kinds = {k: (r.choice([0, 10, 25, 40, 60]), 0.0, 0.0) for k in r.sample(["Tests", "Homework", "Labs", "Quizzes"], r.randint(1, 4))}
+    kinds = {k: (w, round(r.random() * o, 1), o) for k, (w, _, _) in kinds.items() for o in [float(r.choice([0, 50, 137, 400]))]}
+    return s.Course("X", grade=85.0, weights=kinds)
+
+
+def test_the_slider_and_vector_always_agree():
+    """The page does its own sums while you drag. This runs that code on random gradebooks and compares."""
+    import json, random, re, shutil, subprocess
+    from pathlib import Path
+    js = (Path(__file__).parents[1] / "vector/hud/web/hud.js").read_text(); node = shutil.which("node") or next(iter(map(str, Path(__file__).parents[1].glob(".venv/lib/python*/site-packages/playwright/driver/node"))), None)
+    if not node: pytest.skip("needs node")
+    code = re.search(r"function gradeLine\(.*?\n}\n", js, re.S)[0] + re.search(r"const lowest = .*?;\n", js)[0]
+    r, cases = random.Random(7), []
+    while len(cases) < 400:
+        c = random_course(r); worth = r.choice([5, 20, 50, 100, 250]); table = s.score_table(c)
+        if (line := s.what_if(c, worth)) and line[1] > 0: cases.append((table, s.usual_kind(table), worth, *line, s.needed(line, 90)))
+    asked = json.dumps([[{"kinds": t}, k, w] for t, k, w, *_ in cases])
+    out = json.loads(subprocess.run([node, "-e", code + f"console.log(JSON.stringify({asked}.map(([c,k,w])=>{{const l=gradeLine(c,k,w);return [l.start,l.each,lowest(l,90)]}})))"], capture_output=True, text=True, check=True).stdout)
+    for (*_, start, each, need), (a, b, n) in zip(cases, out): assert (a, b) == (pytest.approx(start), pytest.approx(each)) and n == need
+
+
+def test_what_if_in_words():
+    c = s.StudentVue("a.example.org", "u", "p", server(BOOK)[0]).courses(); say = lambda *a, **k: s.answer_what_if(c, *a, **k)
+    assert say("chem", goal=90) == "Chemistry is 88.4% now. For one more score worth 100 points counted as Tests: 90% needs 93% (93 out of 100)."
+    assert "getting 45 out of 50 makes it" in say("Chemistry", 50, "homework", 45) and "counted as Homework" in say("Chemistry", 50, "home")
+    assert "can't tell which class" in say("biology") and "Chemistry, US History" in say("biology") and "counts these kinds of work: Tests, Homework" in say("chem", kind="Labs")
+    assert "any score at all" in say("us history", goal=30) and "one score can't do" in say("chem", 5, goal=95)
+
+
+def test_a_new_kind_of_work_still_counts():
+    """The first test of the term: only homework has scores so far, but tests are worth 60%."""
+    c = s.Course("Bio", 95.0, weights={"Tests": (60, 0, 0), "Homework": (40, 95, 100)}); start, each = s.what_if(c)
+    assert start == pytest.approx(38) and start + each * 90 == pytest.approx(92) and s.what_if(c, 0) is None

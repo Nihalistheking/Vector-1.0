@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import ssl
 import urllib.request
@@ -160,27 +161,70 @@ def read_gradebook(root: ET.Element) -> list[Course]:
     return out
 
 
-# What-if grades. The answer is always a straight line: grade = start + each x score.
+# What-if grades. The answer is always a straight line: grade = start + each x score. hud.js does the same sums for the slider.
+def score_table(course: Course) -> list[dict]:
+    """The scores behind a grade: one row for each kind of work if the class weights them, or one row for everything."""
+    weights = {k: v for k, v in course.weights.items() if v[0] > 0}
+    if len(weights) > 1:
+        return [{"name": k, "weight": w, "got": p, "possible": o} for k, (w, p, o) in weights.items()]
+    if any(o for _, _, o in course.weights.values()):
+        got, possible = (sum(v[i] for v in course.weights.values()) for i in (1, 2))
+    else:
+        scored = [w for w in course.work if w.score is not None and w.out_of]
+        got, possible = sum(w.score for w in scored), sum(w.out_of for w in scored)
+    return [{"name": "", "weight": 1, "got": got, "possible": possible}] if possible else []
+
+
+def usual_kind(table: list[dict]) -> int:
+    """Which row a "test" belongs to."""
+    named = [i for i, k in enumerate(table) if re.search(r"test|exam|summative|assess", k["name"], re.I)]
+    return named[0] if named else max(range(len(table)), key=lambda i: table[i]["weight"])
+
+
 def what_if(course: Course, points: float = 100, kind: str | None = None) -> tuple[float, float] | None:
-    """How your grade would move with one more test. Returns (grade with a zero, how much each percent on it adds)."""
-    kinds = {k: v for k, v in course.weights.items() if v[2] > 0}
-    if len(kinds) > 1 and sum(w for w, _, _ in kinds.values()) > 0:
-        kind = kind or next((k for k in course.weights if re.search(r"test|exam|summative|assess", k, re.I)), None) or max(kinds, key=lambda k: kinds[k][0])
-        weight = course.weights[kind][0]
-        others = {k: v for k, v in kinds.items() if k != kind}
-        total = sum(w for w, _, _ in others.values()) + weight
-        _, got, possible = course.weights[kind]
-        rest = sum(w * p / o for w, p, o in others.values())
-        share = weight / total / (possible + points)
-        return 100 * (rest / total + share * got), share * points
-    got = sum(p for _, p, _ in kinds.values()) if kinds else sum(w.score for w in course.work if w.score is not None and w.out_of)
-    possible = sum(o for _, _, o in kinds.values()) if kinds else sum(w.out_of for w in course.work if w.score is not None and w.out_of)
-    return (100 * got / (possible + points), points / (possible + points)) if possible else None
+    """How your grade would move with one more score. Returns (grade with a zero, how much each percent on it adds)."""
+    table = score_table(course)
+    if not table or not any(k["possible"] for k in table) or points <= 0:
+        return None
+    mine = next((k for k in table if kind and k["name"].lower() == kind.lower()), table[usual_kind(table)])
+    counted = [k for k in table if k["possible"] > 0 or k is mine]
+    total = sum(k["weight"] for k in counted)
+    rest = sum(k["weight"] * k["got"] / k["possible"] for k in counted if k is not mine) / total
+    share = mine["weight"] / total / (mine["possible"] + points)
+    return 100 * (rest + share * mine["got"]), share * points
 
 
 def needed(line: tuple[float, float], goal: float) -> int:
+    """The lowest whole percent that reaches the goal. It can be below 0 (any score does) or above 100 (one score can't)."""
     start, each = line
-    return int(-(-(goal - start) / each // 1) if (goal - start) / each % 1 > 1e-9 else round((goal - start) / each))
+    return math.ceil((goal - start) / each - 1e-9)
+
+
+def answer_what_if(courses: list[Course], name: str, worth: float = 100, kind: str = "", score: float | None = None, goal: float | None = None) -> str:
+    """The exact answer in words, for a brain to pass on."""
+    words = [w for w in re.sub(r"[^\w ]", " ", name.lower()).split() if w not in ("ap", "honors", "class", "my", "the")]
+    found = [c for c in courses if c.grade is not None and words and all(any(part.startswith(w[:4]) for part in c.name.lower().split()) for w in words)]
+    if len(found) != 1:
+        return f"I can't tell which class that is. They have: {', '.join(c.name for c in courses if c.grade is not None) or 'none connected yet'}."
+    course = found[0]
+    table = score_table(course)
+    kinds = [k["name"] for k in table if k["name"]]
+    if kind and kinds and kind.lower() not in (k.lower() for k in kinds):
+        close = [k for k in kinds if kind.lower()[:4] in k.lower()]
+        if len(close) != 1:
+            return f"{course.name} counts these kinds of work: {', '.join(kinds)}. Ask which one."
+        kind = close[0]
+    line = what_if(course, worth, kind)
+    if line is None:
+        return f"{course.name} has no scores to work from yet."
+    counts_as = f" counted as {kind or table[usual_kind(table)]['name']}" if kinds else ""
+    out = [f"{course.name} is {course.grade:.1f}% now. For one more score worth {worth:g} points{counts_as}:"]
+    if score is not None:
+        out.append(f"getting {score:g} out of {worth:g} makes it {line[0] + line[1] * 100 * score / worth:.1f}%.")
+    for g in [goal] if goal else (90, 80, 70):
+        n = needed(line, g)
+        out.append(f"{g:g}% needs " + ("any score at all." if n <= 0 else f"{n}% ({math.ceil(n * worth / 100 - 1e-9)} out of {worth:g})" + (", which one score can't do." if n > 100 else ".")))
+    return " ".join(out)
 
 
 # Due dates, from the private calendar link Schoology gives you
@@ -270,13 +314,13 @@ def for_screen(courses: list[Course], calendar: list[Work], today: date) -> dict
         if slipping:
             noticed.append([f"{c.name} has slipped to {c.grade:.1f}.", f"Last score: {last.percent:g}%" if last else "Worth a look"])
     due = upcoming(courses, calendar, today)
-    test = next((c for c in sorted(graded, key=lambda c: (min(abs(c.grade - g) for g in (90, 80, 70)), c.name)) if what_if(c)), None)
-    line = what_if(test) if test else None
+    tests = [{"name": c.name, "now": round(c.grade, 1), "kinds": table, "kind": usual_kind(table)} for c in graded if what_if(c) and (table := score_table(c))]
+    close = min(range(len(tests)), key=lambda i: min(abs(tests[i]["now"] - g) for g in (90, 80, 70))) if tests else 0  # the class nearest a letter
     week = [[("Today" if d == 0 else f"{today + timedelta(days=d):%A}"), *[f"!{w.name}" for w in due if w.due == today + timedelta(days=d)]] for d in range(5)]
     return {"gpa": f"{sum(points(c.grade) for c in graded) / len(graded):.2f}" if graded else "–", "classes": classes,
             "due": [{"what": w.name, "when": day_name(w.due, today), "done": 0, "soon": (w.due - today).days <= 1} for w in due[:4]],
             "week": week, "noticed": noticed[:4] or [["Nothing worrying right now.", "Nice work"]],
-            "test": {"name": test.name, "now": round(test.grade, 1), "start": line[0], "each": line[1]} if test else None}
+            "tests": tests, "test": close}
 
 
 def in_words(courses: list[Course], calendar: list[Work], today: date) -> str:

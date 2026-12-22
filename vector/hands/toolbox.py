@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import files, mac, safety, screen
+from . import files, mac, safety, school, screen
 from .approvals import Approvals
 from .mac import Trouble
 from .safety import ASK, NEVER, OK, Verdict
@@ -41,6 +41,7 @@ class Hands:
     memory: object = None
     coder: Callable[[Path, str], str] | None = None
     browser: object = None
+    courses: Callable[[], list] | None = None    # your classes, for what-if grades
     plugins: list = field(default_factory=list)  # tools from the plugins folder (see vector/plugins.py)
     blocked: Callable[[], tuple[str, ...]] = lambda: safety.BLOCKED_APPS
     report: Callable[[str], None] = lambda step: None
@@ -263,6 +264,11 @@ class Hands:
         if self.day:
             tools += [Tool("add_reminder", "Add a reminder.", {"what": text("What to remember"), "when": text("Local date and time, like 2026-12-24T17:00. Leave out if there isn't one")}, self._remind, steps=lambda what, when="": "Adding a reminder", optional=("when",)),
                       Tool("add_event", "Add something to the calendar.", {"what": text("What it is"), "start": text("Local date and time, like 2026-12-24T17:00"), "end": text("Leave out for one hour")}, self._event, steps=lambda **_: "Adding it to your calendar", optional=("end",))]
+        if self.courses:
+            number = lambda about: {"type": "number", "description": about}
+            tools += [Tool("what_if_grade", "Work out exactly how one more score would change a class grade, or what score reaches a goal. Always use this instead of doing the sums yourself.",
+                           {"class_name": text("Such as Chemistry"), "worth": number("Points it's out of, 100 unless they say"), "kind": text("What it counts as, such as Tests or Homework, if they say"), "score": number("Points they might get, for what would happen"), "goal": number("The grade they want in percent, such as 90")},
+                           lambda class_name, worth=100, kind="", score=None, goal=None: school.answer_what_if(self.courses() or [], class_name, float(worth), kind, score, goal), steps=lambda **_: "Working out your grade", optional=("worth", "kind", "score", "goal"))]
         if self.browser:
             b, one = self.browser, lambda n: self.browser.things.get(int(n)) or self._no_number()
             tools += [

@@ -18,6 +18,8 @@ const LOOKS = {
   stopped:   [ .02,  .02,  0,    .34,   0,    .88,  1],
 };
 
+const CALM = new Set(['idle', 'stopped']);  // states where nothing needs to move fast
+
 const SHARED = `precision highp float;
 uniform vec2 C, S, X; uniform mat3 R; uniform float T, L, F, Q, W, N, P, B;
 // X is the shockwave: how far out it has got, and how strong it still is.
@@ -88,7 +90,7 @@ void main() { vec4 c = texture2D(X, q)*.227; c += (texture2D(X, q + D*1.385) + t
 };
 
 function Hologram(canvas, opt = {}) {
-  const o = Object.assign({points: 12000, traces: 340, rings: 'full', floor: false, dust: 0, dpr: 2, fps: 60, solid: .55, bloom: 1}, opt);
+  const o = Object.assign({points: 12000, traces: 340, rings: 'full', floor: false, dust: 0, dpr: 2, fps: 60, rest: 30, solid: .55, bloom: 1}, opt);
   const gl = canvas.getContext('webgl', {alpha: true, premultipliedAlpha: true, antialias: true});
   if (!gl) return null;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -191,7 +193,7 @@ function Hologram(canvas, opt = {}) {
     const at = n => [0, 1].map(() => target(Math.max(1, W / n | 0), Math.max(1, H / n | 0))); small = at(4); wide = at(16);
   }
 
-  const look = LOOKS.loading.slice(); let time = 0, turned = 0, swirled = 0, voice = 0, formed = still ? 1 : 0, shock = 9, last = 0, frame = 0, running = false;
+  const look = LOOKS.loading.slice(); let time = 0, turned = 0, swirled = 0, voice = 0, formed = still ? 1 : 0, shock = 9, lively = 0, last = 0, frame = 0, running = false;
   const here = {x: 0, y: 0, r: 0, set: false}, mouse = {x: 0, y: 0};
   const holo = {state: 'loading', voice: 0, form: 1, formSpeed: .7, beams: [], mouse: {x: 0, y: 0}, ink: [.24, .75, 1], warn: [1, .62, .2],
     goal: {x: 0, y: 0, r: 100}, glide: 6,
@@ -230,7 +232,10 @@ function Hologram(canvas, opt = {}) {
   function step(now, single) {
     if (!running && !single) return;
     if (!single) frame = requestAnimationFrame(step);
-    const gap = now - last; if (!single && gap < 1000 / (holo.fps || o.fps) - 3) return;
+    // Full speed while something's going on. A sphere that's only turning slowly looks the same at half the frames, for half the work.
+    const busy = !CALM.has(holo.state) || holo.voice > .02 || shock < 7 || Math.abs(holo.form - formed) > .01 || Math.abs(here.x - holo.goal.x) + Math.abs(here.y - holo.goal.y) + Math.abs(here.r - holo.goal.r) > 1 || Math.abs(holo.mouse.x - mouse.x) + Math.abs(holo.mouse.y - mouse.y) > .02;
+    if (busy) lively = now; const rate = Math.min(holo.fps || o.fps, now - lively < 900 ? 60 : o.rest);
+    const gap = now - last; if (!single && gap < 1000 / rate - 3) return;
     const dt = Math.min(.05, Math.max(0, gap / 1000)); last = now; fit(); if (!W || !H) return;
     const to = LOOKS[holo.state] || LOOKS.idle, slow = 1 - Math.exp(-dt * 4.5);
     for (let i = 0; i < look.length; i++) look[i] += (to[i] - look[i]) * slow;

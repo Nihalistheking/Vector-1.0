@@ -117,7 +117,7 @@ class VectorApp(F.NSObject):
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
             self.hands.coder = self.brains.cloud.workshop
-        self.hands.browser = Browser(config.DATA / "browser")
+        self.hands.browser, self.hands.courses = Browser(config.DATA / "browser"), lambda: self.courses
         self.loadPlugins()
         self.mailSeen: set[str] | None = None
         self.session.call_you = self.choices.call_you

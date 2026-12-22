@@ -14,7 +14,10 @@ const SAMPLE = {
     due: [{what: 'Chem lab report', when: 'Tomorrow', done: 70, soon: true}, {what: 'History reading quiz', when: 'Tomorrow', done: 20, soon: true}, {what: 'Algebra problem set', when: 'Thursday', done: 45}],
     week: [['Today', '5:00 Robotics practice', '7:30 Algebra review', '9:00 SAT prep'], ['Tuesday', '!Chem lab report due', '!History reading quiz'], ['Wednesday', 'Study block, algebra'], ['Thursday', '!Algebra problem set due', '5:00 Robotics practice'], ['Friday', 'Clean up Downloads']],
     noticed: [['Chemistry is slipping. Your last quiz was 85%.', 'Study guide on the way'], ['English is close behind. Your last draft was 80%.', 'Worth a rewrite'], ['US History is your safest A.', 'Keep going']],
-    test: {name: 'Chemistry', now: 88.4, start: 88.4 * 5 / 6, each: 1 / 6}},
+    test: 0, tests: [{name: 'Chemistry', now: 88.4, kind: 0, kinds: [{name: '', weight: 1, got: 442, possible: 500}]},
+      {name: 'US History', now: 93.1, kind: 0, kinds: [{name: 'Tests', weight: 60, got: 184, possible: 200}, {name: 'Homework', weight: 40, got: 189.5, possible: 200}]},
+      {name: 'Algebra 2', now: 91.7, kind: 0, kinds: [{name: 'Tests', weight: 70, got: 181, possible: 200}, {name: 'Homework', weight: 30, got: 94.5, possible: 100}]},
+      {name: 'English 10', now: 86, kind: 0, kinds: [{name: 'Essays', weight: 50, got: 84, possible: 100}, {name: 'Classwork', weight: 50, got: 88, possible: 100}]}]},
   job: {title: 'Chem study guide', brain: 'Claude Opus 5.6, high', steps: [
     {what: 'Read your class notes', did: true, took: '0:41'}, {what: 'Found 6 practice problems', did: true, took: '1:12'},
     {what: 'Writing the answers', doing: true}, {what: 'Save it to Google Docs'}, {what: 'Tell you it’s ready'}]},

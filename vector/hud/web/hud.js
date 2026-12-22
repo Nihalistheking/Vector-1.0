@@ -152,6 +152,7 @@ function place(jump) {
 }
 let mx = 0, my = 0, tx = 0, ty = 0;
 addEventListener('pointermove', e => { if (still || choices.calm || e.pointerType === 'touch') return; tx = e.clientX / innerWidth * 2 - 1; ty = e.clientY / innerHeight * 2 - 1; holo.mouse = {x: tx, y: ty}; });
+if (bridge && !over) { addEventListener('blur', () => { holo.fps = 20; }); addEventListener('focus', () => { holo.fps = 60; }); }  // behind another window, it can take it easy
 (function loop() {
   requestAnimationFrame(loop);
   if (Math.abs(tx - mx) + Math.abs(ty - my) > .004) { mx += (tx - mx) * .07; my += (ty - my) * .07; body.style.setProperty('--mx', mx.toFixed(3)); body.style.setProperty('--my', my.toFixed(3)); if (screen === 'home') wires(); }
@@ -200,13 +201,28 @@ const SAFETY = [['Never, even if you ask', 'Passwords and banking. Deleting for 
 
 const links = () => [['studentvue', 'StudentVUE', 'Grades. You type your login once into a Mac box, and it goes straight to your Keychain. No AI ever sees it.'], ['schoology', 'Schoology', 'Due dates, from the private calendar link on Schoology’s calendar page. No password needed.']].map(([id, name, about]) => { const says = live.school_says?.[id] || 'Off', on = says === 'On'; return plain(name, `<p class="soft">${about}</p>${on || says === 'Off' ? '' : `<p class="warn">${esc(says)}</p>`}<button data-tell="${on ? 'disconnect' : 'connect'}" data-value="${id}">${on ? 'Disconnect' : 'Connect'}</button>`, 'c6', on ? 'Connected' : ''); }).join('');
 
+// What-if grades. The same sums as hands/school.py, so the slider and what Vector says always agree.
+const guess = {at: null, kind: null, worth: 100, score: 92}, LETTERS = [[90, 'an A'], [80, 'a B'], [70, 'a C'], [60, 'a D']], letter = g => (LETTERS.find(([n]) => g >= n - 1e-9) || [0, 'an F'])[1];
+function gradeLine(c, k, worth) {
+  const mine = c.kinds[k], counted = c.kinds.filter(x => x.possible > 0 || x === mine), total = counted.reduce((a, x) => a + x.weight, 0), rest = counted.filter(x => x !== mine).reduce((a, x) => a + x.weight * x.got / x.possible, 0) / total, share = mine.weight / total / (mine.possible + worth);
+  return {start: 100 * (rest + share * mine.got), each: share * worth, base: 100 * c.kinds.filter(x => x.possible > 0).reduce((a, x) => a + x.weight * x.got / x.possible, 0) / c.kinds.filter(x => x.possible > 0).reduce((a, x) => a + x.weight, 0)};
+}
+const lowest = (l, goal) => Math.ceil((goal - l.start) / l.each - 1e-9);
+const picked = () => { const s = data('school'), i = s?.tests?.[guess.at] ? +guess.at : s?.test, c = s?.tests?.[i]; return c && {i, c, k: c.kinds[guess.kind] ? +guess.kind : c.kind}; };
+function whatIf() {
+  const p = picked(); if (!p) return '<p class="soft">This works once a class has some scores in it.</p>'; const {i, c, k} = p, worth = guess.worth, l = gradeLine(c, k, worth);
+  const reach = goal => { const n = lowest(l, goal), pts = Math.ceil(n * worth / 100 - 1e-9); return n <= 0 ? 'Any score does it' : n > 100 ? 'More than one score can do' : `${pts} of ${worth}${worth === 100 ? '' : `, or ${n}%`}`; }, now = LETTERS.findIndex(([n]) => c.now >= n), rows = [now ? LETTERS[(now < 0 ? 4 : now) - 1] : null, now >= 0 ? LETTERS[now] : null].filter(Boolean);
+  return `<div class="when"><label>Class${pickOne('ifclass', Object.fromEntries(data('school').tests.map((x, n) => [n, x.name])), String(i), 'data-if="at"')}</label>${c.kinds.length > 1 ? `<label>Counts as${pickOne('ifkind', Object.fromEntries(c.kinds.map((x, n) => [n, x.name])), String(k), 'data-if="kind"')}</label>` : ''}<label>Out of<input id="ifworth" type="text" inputmode="numeric" data-if="worth" value="${worth}" style="width:74px"></label></div>
+    <label for="score">Your next score: <b id="scoreword"></b> out of ${worth}</label><input type="range" id="score" min="0" max="${worth}" value="${Math.min(guess.score, worth)}"><div class="row"><span class="big1" id="result"></span><span class="soft">Now ${c.now}%</span></div><p id="verdict"></p>
+    ${rows.map(([n, name]) => row(c.now >= n ? `To keep ${name}` : `To get ${name}`, reach(n), '')).join('')}${Math.abs(l.base - c.now) > .3 ? `<p class="soft" style="font-size:14px">Your school shows ${c.now}%, but the scores it lists make ${l.base.toFixed(1)}%. It may drop or curve some.</p>` : ''}`;
+}
+
 const SCREENS = {
   school() {
     const s = data('school'); if (!s) return aside('School', 'Grades, due dates and what-if grades.') + `<div class="main"><div class="cols">${links()}${plain('What you’ll get', '<div class="none"><p>Your grades and how they’re moving, what’s due, and the exact score you need on the next test. Vector only reads. It can’t hand anything in.</p><button data-toggle="sample">See it with sample data</button></div>', 'c12')}</div></div>`;
-    const t = s.test, need = goal => Math.max(0, Math.ceil((goal - t.start) / t.each - 1e-9)), reach = goal => need(goal) > 100 ? `${need(goal)}, so not with one test` : `${need(goal)} or better`;
     return aside('School', `${s.due.length ? `${s.due.filter(d => d.soon).length || 'Nothing'} due by tomorrow.` : ''} ${s.classes.length ? `GPA ${esc(s.gpa)}, unweighted.` : ''}`) + `<div class="main"><div class="cols">
       ${plain('Grades', `<div class="scroll"><table style="min-width:440px"><thead><tr><th>Class</th><th>Grade</th><th>Lately</th><th>Last score</th></tr></thead><tbody>${s.classes.length ? '' : '<tr><td colspan="4" class="soft">Connect StudentVUE below to see your grades.</td></tr>'}${s.classes.map(c => `<tr><th scope="row">${esc(c.name)}</th><td class="${c.slipping ? 'warn' : ''}" style="font-size:21px;font-weight:300">${c.grade.toFixed(1)}</td><td>${spark(c.trend, c.slipping)}</td><td class="soft">${esc(c.last)}</td></tr>`).join('')}</tbody></table></div>`, 'big c7', live.school ? '' : 'Sample')}
-      ${!t ? plain('What if', '<p class="soft">This works once a class has some scores in it.</p>', 'big c5') : plain(`What if, in ${esc(t.name)}`, `<label for="score">Your next test: <b id="scoreword">92</b> out of 100</label><input type="range" id="score" min="0" max="100" value="92"><div class="row"><span class="big1" id="result"></span><span class="soft">Now ${t.now}%</span></div><p id="verdict"></p>${row(t.now >= 90 ? 'To keep an A' : 'To get an A', reach(90), '')}${row(t.now >= 80 ? 'To keep a B' : 'To get a B', reach(80), '')}`, 'big c5')}
+      ${plain('What if', whatIf(), 'big c5')}
       ${plain('This week', `<div class="scroll"><div style="display:grid;grid-template-columns:repeat(5,minmax(92px,1fr));gap:12px;min-width:510px;font-size:14px">${s.week.map(([day, ...list], i) => `<div style="border-top:2px solid ${i ? 'var(--line)' : 'var(--ice)'};padding-top:8px;display:flex;flex-direction:column;gap:7px"><b>${esc(day)}</b>${list.map(x => `<div class="${x[0] === '!' ? 'warn' : ''}">${esc(x.replace('!', ''))}</div>`).join('')}</div>`).join('')}</div></div>`, 'c7')}
       ${plain('What Vector noticed', s.noticed.map(n => `<div>${esc(n[0])}<br><span class="soft">${esc(n[1])}</span></div>`).join(''), 'c5')}
       ${bridge && live.school ? links() : ''}</div></div>`; },
@@ -259,8 +275,9 @@ function go(name) {
   place(); reveal($(`[data-name=${name}]`), 90); if (name === 'home') { speak(live.note || '', live.note && live.talks.at(-1)?.you || ''); rest(); } else speak('', ''); if (name === 'workflow') setTimeout(() => screen === 'workflow' && run(2), still ? 0 : 900);
 }
 function grade() {
-  const input = $('#score'); if (!input) return; const t = data('school').test, v = +input.value, r = t.start + t.each * v;
-  $('#scoreword').textContent = v; $('#result').textContent = `${r.toFixed(1)}%`; $('#verdict').textContent = r >= 90 ? 'That’s an A.' : r >= 80 ? `Still a B, ${(90 - r).toFixed(1)} points from an A.` : `That drops you to a ${r >= 70 ? 'C' : r >= 60 ? 'D' : 'F'}.`; $('#verdict').className = r < 80 ? 'warn' : '';
+  const input = $('#score'), p = picked(); if (!input || !p) return; const v = guess.score = +input.value, l = gradeLine(p.c, p.k, guess.worth), r = l.start + l.each * 100 * v / guess.worth, above = [...LETTERS].reverse().find(([n]) => r < n - 1e-9), was = letter(p.c.now), is = letter(r);
+  $('#scoreword').textContent = v; $('#result').textContent = `${r.toFixed(1)}%`; const drop = LETTERS.findIndex(([, n]) => n === is), from = LETTERS.findIndex(([, n]) => n === was), lower = (drop < 0 ? 9 : drop) > (from < 0 ? 9 : from);
+  $('#verdict').textContent = lower ? `That drops you to ${is}.` : is === was ? above ? `Still ${is}, ${(above[0] - r).toFixed(1)} points from ${above[1]}.` : 'Still an A.' : `That gets you ${is}.`; $('#verdict').className = lower ? 'warn' : '';
 }
 function run(i) {
   const t = TRIES[i], path = t.path.split(' '), dot = $('#flow .p'); if (!dot) return; clearTimeout(run.timer); const id = run.id = (run.id | 0) + 1;
@@ -311,7 +328,7 @@ document.addEventListener('keydown', e => {
   const box = $('#ask'), typing = e.target.closest?.('input,select,textarea'); if (screen !== 'home') return;
   if (!typing && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) box.focus(); else if (e.target === box && e.key === 'ArrowUp' && asked && !box.value) { e.preventDefault(); box.value = asked; box.setSelectionRange(asked.length, asked.length); }
 });
-document.addEventListener('change', e => { const d = e.target.dataset; if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
+document.addEventListener('change', e => { const d = e.target.dataset; if (d.if) { const n = Math.round(+e.target.value); if (d.if === 'worth') { const to = n >= 1 && n <= 1000 ? n : 100; guess.score = Math.round(guess.score * to / guess.worth); guess.worth = to; } else { guess[d.if] = n; if (d.if === 'at') guess.kind = null; } redraw('school'); grade(); return; } if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
 document.addEventListener('input', e => { if (e.target.id === 'score') grade(); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.act === 'person') { e.preventDefault(); act(e.target, e.target.value); } });
 document.addEventListener('submit', e => { e.preventDefault(); const kind = e.target.dataset.form; if (kind) return FORMS[kind](e.target); const i = $('input', e.target), v = i.value.trim(); if (v) { asked = v; i.value = ''; tell('ask', v); } });
