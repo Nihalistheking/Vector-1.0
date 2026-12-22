@@ -95,3 +95,11 @@ def test_reminders_and_timers():
     while not rang and time.monotonic() < end: time.sleep(.01)
     assert rang == ["tea"] and t.left() == []
     t.start(600); assert t.cancel() == 1 and spoken(600) == "10 minute" and spoken(90) == "1 minute 30 second" and remaining(3700) == "1 hour and 2 minutes"
+
+
+def test_documents_are_laid_out_properly(home):
+    from vector.hands.pages import to_html
+    page = to_html("# Guide\n\nThe **key** idea is *yield* & more.\n\n- one\n- two\n\n1. first\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n- [ ] do it\n<script>alert(1)</script>")
+    for part in ("<h1>Guide</h1>", "<b>key</b>", "<i>yield</i> &amp; more", "<ul><li>one</li><li>two</li></ul>", "<ol><li>first</li></ol>", "<th>A</th>", "<td>2</td>", "☐ do it"): assert part in page, part
+    assert "<script>" not in page
+    p = home / "Documents" / "g.docx"; files.write(str(p), "# Guide\n\nThe **key** idea is that 2 * 3 * 4 = 24."); assert p.read_bytes()[:2] == b"PK" and files.read(str(p)).split() == "Guide The key idea is that 2 * 3 * 4 = 24.".split()

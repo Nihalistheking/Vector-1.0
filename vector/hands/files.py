@@ -9,6 +9,7 @@ import Foundation as F
 import Quartz as Q
 
 from .mac import Trouble
+from .pages import to_html
 
 HOME = Path.home()
 TEXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".py", ".java", ".js", ".ts", ".html", ".css", ".c", ".cpp", ".h", ".swift", ".toml", ".yaml", ".yml", ".xml", ".log", ".gradle", ".kt"}
@@ -70,11 +71,14 @@ def read(path: str, most: int = 40_000) -> str:
 
 
 def write(path: str, text: str) -> str:
-    """Makes a file. For a Word document the words are laid out as plain paragraphs."""
+    """Makes a file. Word and web documents get proper headings, lists and tables."""
     p = full(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     if p.suffix.lower() == ".docx":
-        subprocess.run(["/usr/bin/textutil", "-convert", "docx", "-stdin", "-output", str(p)], input=text, text=True, check=True, timeout=30)
+        subprocess.run(["/usr/bin/textutil", "-convert", "docx", "-stdin", "-format", "html", "-inputencoding", "UTF-8", "-output", str(p)],
+                       input=to_html(text, p.stem), text=True, check=True, timeout=30)
+    elif p.suffix.lower() in (".html", ".htm") and not text.lstrip().startswith("<"):
+        p.write_text(to_html(text, p.stem))
     else:
         p.write_text(text)
     return f"Saved {short(p)}."

@@ -76,3 +76,17 @@ def test_asking_waits_and_silence_means_no():
     assert a.hear("what does it say") is None and not got
     a.hear("yes"); t.join(1); assert got == [True] and shown[-1] is None and a.waiting is None
     assert Approvals(patience=.05).ask("Buy it?") is False
+
+
+def test_connections_follow_the_same_rules():
+    from vector.hands.connections import NEEDED, Connections, describe, split
+    c, gmail, drive, docs = Connections(), "mcp__claude_ai_Gmail__", "mcp__claude_ai_Google_Drive__", "mcp__claude_ai_Google_Docs__"
+    for t in (gmail + "search_threads", gmail + "get_thread", drive + "read_file_content", gmail + "create_draft", drive + "create_file", "mcp__claude_ai_Spotify__search"): assert c.judge(t, {}).what == s.GO, t
+    for t in (gmail + "send_message", gmail + "reply", gmail + "forward", gmail + "trash_thread", drive + "share_file", docs + "update_doc", drive + "update_file", "mcp__claude_ai_Gmail__something_new"): assert c.judge(t, {}).what == s.ASK, t
+    for t in (gmail + "delete_draft", "mcp__claude_ai_Claude_Docs__delete", "mcp__other__send", "Bash"): assert c.judge(t, {}).what == s.NEVER, t
+    assert c.judge(gmail + "create_draft", {"body": "card 4242 4242 4242 4242"}).what == s.NEVER
+    doc = "1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT"; c.noticed(drive + "create_file", {}, f'{{"id": "{doc}"}}'); assert c.judge(docs + "update_doc", {"documentId": doc}).what == s.GO
+    assert c.question(gmail + "send_message", {"to": ["a@b.co"], "subject": "Lab", "body": "Hi"}) == ("Shall I send this email to a@b.co?", "Lab\nHi")
+    assert split("mcp__claude_ai_Gmail_4b024fbf__reply") == ("Gmail", "reply") and describe(gmail + "search_threads", {}) == "Searching Gmail"
+    for q in ("Any new emails?", "Make me a study guide for chapter nine", "Find my essay in Google Drive", "write me a one page report on Rome", "Make a playlist for studying"): assert NEEDED.search(q), q
+    for q in ("Why is the sky blue?", "What's next today?", "Tidy my Downloads folder", "Explain photosynthesis"): assert not NEEDED.search(q), q

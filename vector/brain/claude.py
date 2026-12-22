@@ -22,12 +22,15 @@ from urllib.parse import urlparse
 
 from ..core.choices import read_file, save_file
 from ..core.config import ROOT
+from ..hands import connections
+from ..hands.safety import ASK, NEVER
 from .base import Brain, BrainError
 
 log = logging.getLogger("vector.claude")
 FOLDER = ROOT / "data" / "claude"   # an empty place to work, so it doesn't pick up instructions from any project
 LIMITS = ROOT / "data" / "limits.json"
 IDLE_SECONDS = 15 * 60
+STAY_CONNECTED = 4 * 60               # after using Gmail or Google, follow-ups can still reach it
 LONGEST = 40                         # messages before a conversation starts fresh with a recap
 END = object()
 
@@ -55,6 +58,8 @@ class ClaudeBrain(Brain):
         self._lines: dict[str, _Line] = {}
         self._lock = Lock()
         self.hands = None                  # what it can do on this Mac (see vector/hands)
+        self.connections = connections.Connections()
+        self._connected_at = -1e9
         self.on_limits = lambda limits: None
 
     # Whether it can be used.
@@ -145,6 +150,7 @@ class ClaudeBrain(Brain):
             await self._close(effort)
 
     async def _line(self, system: str, effort: str) -> _Line:
+        """`effort` can end in "+", which means with your Google and Spotify connections switched on."""
         line = self._lines.get(effort)
         if line and (line.system != system or len(line.known) > LONGEST) and not line.busy.locked():
             await self._close(effort)
@@ -153,18 +159,42 @@ class ClaudeBrain(Brain):
             from claude_agent_sdk import ClaudeSDKClient
             client = ClaudeSDKClient(self._options(system, effort))
             await client.connect()
+            if effort.endswith("+"):
+                await self._wait_for_connections(client)
             line = self._lines[effort] = _Line(client, system)
         line.used = time.monotonic()
         return line
+
+    @staticmethod
+    async def _wait_for_connections(client) -> None:
+        for _ in range(30):
+            status = await client.get_mcp_status()
+            if all(s["status"] != "pending" for s in status["mcpServers"]):
+                return
+            await asyncio.sleep(.25)
+
+    async def _may(self, name: str, given: dict, context):
+        """Asked by Claude's kit before it uses one of your connections."""
+        from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+        verdict = self.connections.judge(name, given)
+        if verdict.what == NEVER:
+            return PermissionResultDeny(message=f"Not allowed, because {verdict.why}. Tell the user in a few words, and don't look for another way to do it.")
+        if verdict.what == ASK:
+            self.report("Asking you first")
+            text, detail = self.connections.question(name, given)
+            if not self.hands or not await asyncio.to_thread(self.hands.approvals.ask, text, detail):
+                return PermissionResultDeny(message="The user said no. Leave it there, and don't look for another way to do it.")
+        return PermissionResultAllow()
 
     def _options(self, system: str, effort: str):
         from claude_agent_sdk import ClaudeAgentOptions
         web = ["WebSearch", "WebFetch"]
         return ClaudeAgentOptions(
-            system_prompt=system, model=self.model, effort=effort, tools=web, permission_mode="dontAsk",
+            system_prompt=system, model=self.model, effort=effort.rstrip("+"), tools=web,
+            permission_mode="default" if effort.endswith("+") else "dontAsk", can_use_tool=self._may if effort.endswith("+") else None,
             allowed_tools=web + [f"mcp__mac__{name}" for name in (self.hands.tools if self.hands else ())],
-            mcp_servers={"mac": self._toolbox()} if self.hands else {}, strict_mcp_config=True, setting_sources=[], include_partial_messages=True, cwd=str(FOLDER), max_turns=60,
-            extra_args={"no-session-persistence": None}, env=_blanks(), stderr=lambda text: log.debug("claude: %s", text))
+            mcp_servers={"mac": self._toolbox()} if self.hands else {}, strict_mcp_config=not effort.endswith("+"), setting_sources=[], include_partial_messages=True, cwd=str(FOLDER), max_turns=60,
+            extra_args={"no-session-persistence": None}, env=_blanks(effort.endswith("+")), stderr=lambda text: log.debug("claude: %s", text))
 
     def _toolbox(self):
         """Vector's own tools. Each one goes through the safety check in vector/hands before anything happens."""
@@ -184,6 +214,10 @@ class ClaudeBrain(Brain):
         self.start()
         out: Queue = Queue()
         effort = effort or "medium"
+        now = time.monotonic()
+        if connections.NEEDED.search(messages[-1]["content"]) or now - self._connected_at < STAY_CONNECTED:
+            effort += "+"
+            self._connected_at = now if connections.NEEDED.search(messages[-1]["content"]) else self._connected_at
         task = self._run(self._talk(messages, effort, out))
         finished = False
         try:
@@ -225,7 +259,8 @@ class ClaudeBrain(Brain):
             out.put(END)
 
     async def _ask(self, line: _Line, messages: list[dict], effort: str, out: Queue) -> None:
-        from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, StreamEvent, ToolUseBlock
+        from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, StreamEvent, ToolResultBlock, ToolUseBlock, UserMessage
+        using: dict[str, tuple[str, dict]] = {}
         await line.client.query(catch_up(messages[1:], line.known))
         said: list[str] = []
         async for m in line.client.receive_response():
@@ -240,7 +275,12 @@ class ClaudeBrain(Brain):
             elif isinstance(m, AssistantMessage):
                 for block in m.content:
                     if isinstance(block, ToolUseBlock) and not block.name.startswith("mcp__mac__"):  # those report themselves
-                        self.report(describe(block.name, block.input))
+                        using[block.id] = (block.name, block.input)
+                        self.report(connections.describe(block.name, block.input) if connections.split(block.name) else describe(block.name, block.input))
+            elif isinstance(m, UserMessage) and isinstance(m.content, list):
+                for block in m.content:
+                    if isinstance(block, ToolResultBlock) and block.tool_use_id in using and not block.is_error:
+                        self.connections.noticed(*using[block.tool_use_id], str(block.content))
             elif isinstance(m, RateLimitEvent):
                 self._note_limits(m.rate_limit_info.raw)
             elif isinstance(m, ResultMessage) and m.is_error:
@@ -301,10 +341,10 @@ def _program() -> Path:
     return Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
 
 
-def _blanks() -> dict[str, str]:
+def _blanks(connected: bool = False) -> dict[str, str]:
     """Makes sure only your plan's sign-in is used, never a key left lying around in the environment."""
     found = {k: "" for k in os.environ if re.match(r"ANTHROPIC_|CLAUDE", k)}
-    return {**found, "DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+    return {**found, "DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "ENABLE_CLAUDEAI_MCP_SERVERS": "true" if connected else "false"}
 
 
 def _clean_env() -> dict[str, str]:
