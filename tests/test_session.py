@@ -202,3 +202,25 @@ def test_only_the_real_answer_counts_as_said(v):
     assert heard == []
     v.s.ask("time?"); until(lambda: len(heard) == 2 and v.s.state == session.IDLE)
     assert "One moment." not in heard
+
+
+def test_waking_up_by_name(v):
+    v.player.auto = True; v.ears.text = "Hey Vector, what time is it?"
+    v.s.woke(); until(lambda: v.s.state == session.LISTENING); assert v.mic.opened == 0, "the name listener already has the sound"
+    v.s.heard_request(np.ones(16000, dtype=np.float32)); until(lambda: v.brains.seen and v.s.state == session.IDLE)
+    assert v.brains.seen[0][-1]["content"].endswith("What time is it?")
+    v.s.woke(); until(lambda: v.s.state == session.LISTENING); v.s.gave_up(); until(lambda: v.s.state == session.IDLE)
+    v.s.heard_request(np.ones(16000, dtype=np.float32)); time.sleep(.1); assert len(v.brains.seen) == 1, "too late, it had given up"
+
+
+def test_answering_yes_does_not_end_the_job(v):
+    from vector.hands.approvals import Approvals
+    v.player.auto = True; v.s.approvals = a = Approvals(say=v.s.interject, patience=4); got = []
+    def job(messages, cancel, effort=None):
+        yield "Let me see. "
+        got.append(a.ask("Send it?")); yield "Sent." if got[-1] else "Left it."
+    v.brains.reply = job
+    v.s.ask("email her"); until(lambda: a.waiting and "Send it?" in v.captions); v.ears.text = "Yes, go ahead."; talk(v)
+    until(lambda: got == [True] and v.s.state == session.IDLE); assert "Sent." in v.voice.lines
+    v.s.ask("again"); until(lambda: a.waiting); v.s.ask("no"); until(lambda: got == [True, False] and v.s.state == session.IDLE); assert "Left it." in v.voice.lines
+    v.s.ask("again"); until(lambda: a.waiting); v.s.stop(); until(lambda: got == [True, False, False] and v.s.state == session.STOPPED)

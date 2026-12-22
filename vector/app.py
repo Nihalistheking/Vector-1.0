@@ -26,6 +26,7 @@ from .core.registry import build
 from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
+from .ears.wake import Wake
 from .hands import mac
 from .hands.approvals import Approvals
 from .hands.day import Day, for_screen, in_words
@@ -65,7 +66,7 @@ class VectorApp(F.NSObject):
         self.hud.hear("alerts", self.alerts.rules)
         self.hud.hear("memory", Notebook(config.ROOT / "data" / "memory.md").facts())
         self.chimes, self.stats = Chimes(), MacStats()
-        self.state, self.reading, self.permitted = "loading", None, None
+        self.state, self.reading, self.permitted, self.lastSaid = "loading", None, None, ""
 
         self.bus = Bus()
         self.mic, self.player = Microphone(), Player()
@@ -73,8 +74,10 @@ class VectorApp(F.NSObject):
         self.brains = Switchboard(s)
         if self.brains.cloud:
             self.brains.cloud.on_limits = lambda _: AppHelper.callAfter(self.showClaude)
-        self.session = Session(s, self.bus, build("ears", s["ears"]), build("voice", s["voice"]), self.brains,
-                               self.mic, self.player)
+        ears = build("ears", s["ears"])
+        self.session = Session(s, self.bus, ears, build("voice", s["voice"]), self.brains, self.mic, self.player)
+        self.wake = Wake(ears, self.session.woke, self.session.heard_request, self.session.gave_up,
+                         busy=lambda: self.session.state in (SPEAKING, "loading") or (self.session.state == LISTENING and not self.session.woken))
         self.session.before = self.answerAtOnce
         self.session.facts = Facts()
         self.session.facts.add(ABOUT_YOUR_DAY, "Calendar and reminders", lambda: in_words(self.day.items, datetime.now()))
@@ -94,6 +97,7 @@ class VectorApp(F.NSObject):
             self.brains.cloud.hands = self.hands
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
+        self.bus.on("caption", lambda text: setattr(self, "lastSaid", text or self.lastSaid))
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
         for topic in ("caption", "heard", "said", "voice", "pick", "step", "progress", "mode"):
             self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
@@ -131,6 +135,9 @@ class VectorApp(F.NSObject):
         elif state == "idle" and before == "loading":
             self.chime("open")
             self.showClaude()
+            self.setWake()
+        elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?"):
+            self.wake.listen_now()
 
     @objc.python_method
     def showClaude(self) -> None:
@@ -138,6 +145,14 @@ class VectorApp(F.NSObject):
         tight = cloud.tightest() if cloud else None
         self.hud.hear("claude", {"on": bool(cloud and cloud.signed_in), "left": tight and tight["left"], "until": tight and tight["until"],
                                  "window": tight and tight["window"], "resting": bool(cloud and cloud.signed_in and cloud.unavailable_reason())})
+
+    @objc.python_method
+    def setWake(self) -> None:
+        """Listening for "Hey Vector" keeps the microphone on, so it only happens if you've switched it on."""
+        try:
+            (self.wake.start if self.choices.now["wake"] and self.session._ready else self.wake.stop)()
+        except Exception:
+            log.exception("Couldn't listen for its name")
 
     @objc.python_method
     def showPermissions(self) -> None:
@@ -167,7 +182,7 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def tick(self, _) -> None:
-        source = {LISTENING: self.mic, SPEAKING: self.player}.get(self.session.state)
+        source = {LISTENING: self.wake if self.session.woken else self.mic, SPEAKING: self.player}.get(self.session.state)
         self.hud.hear("level", source.level if source else 0.0)
 
     @objc.python_method
@@ -298,6 +313,8 @@ class VectorApp(F.NSObject):
                 self.session.call(self.choices.call_you)
             elif key == "brain":
                 self.session.use_brain(value)
+            elif key == "wake":
+                self.setWake()
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
 
@@ -494,6 +511,7 @@ class VectorApp(F.NSObject):
         A.NSApp.terminate_(None)
 
     def applicationWillTerminate_(self, _):
+        self.wake.stop()
         self.session.shutdown()
 
 

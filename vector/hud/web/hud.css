@@ -170,7 +170,7 @@ input[type=range]{width:100%;height:44px;margin:0}
 .line{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 0;border-bottom:1px solid var(--faint)}.line:last-child{border:0}.line>div:first-child{max-width:520px}.line p{color:var(--soft);font-size:14px;margin-top:2px}
 .line>.do{display:flex;align-items:center;gap:10px;flex:none}
 .when{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.when label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
-.days{display:flex;gap:4px}.days button{width:40px;padding:0;min-height:44px}
+.days{display:flex;gap:4px}.days [aria-pressed=true]{background:rgba(110,215,250,.34);color:var(--hot);box-shadow:inset 0 0 0 1px var(--ice)}.days button{width:40px;padding:0;min-height:44px}
 
 /* Alerts that slide in */
 #cards{position:fixed;z-index:6;right:28px;bottom:100px;width:min(360px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px;pointer-events:none}

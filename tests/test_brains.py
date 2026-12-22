@@ -95,3 +95,10 @@ def test_plain_words_for_the_screen():
     assert describe("WebSearch", {"query": "FTC rules"}) == "Searching the web for “FTC rules”"
     assert describe("WebFetch", {"url": "https://www.nasa.gov/x"}) == "Reading nasa.gov"
     assert friendly("You've hit your limit") == "Claude's limit is used up for now." and "sign in" in friendly("Please run /login")
+
+
+def test_its_name_is_taken_off_the_front():
+    from vector.ears.wake import CALLED, without_name
+    assert without_name("Hey Vector, what's next?") == "What's next?" and without_name("What's a vector?") == "What's a vector?" and without_name("Hey Vector.") == "Hey Vector."
+    for said in ("Hey Vector", "OK, vector.", "Hi victor"): assert CALLED.match(said)
+    for said in ("The vector points up", "Hey Victoria", "Hey, what's up", "Vector fields"): assert not CALLED.match(said)

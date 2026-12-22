@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const bridge = window.webkit?.messageHandlers?.vector, body = document.body;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let choices = {panels: true, name: '', use_name: true, sounds: true, calm: false, brain: 'auto', corner: 'bottom_right', sample: false};
+let choices = {panels: true, name: '', use_name: true, sounds: true, calm: false, brain: 'auto', wake: false, corner: 'bottom_right', sample: false};
 let alerts = {groups: [
     {id: 'family', name: 'Family', people: [], apps: 'any', do: {any: 'read'}},
     {id: 'friends', name: 'Close friends', people: [], apps: 'any', do: {any: 'name'}},
@@ -237,7 +237,7 @@ const SCREENS = {
       bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), '') : '')}
       ${column('c5',
       plain('Which brain', line('Who answers', 'Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + limit, 'big'),
-      plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), ''),
+      plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('“Hey Vector”', 'Listens for its name all the time, on this Mac only. macOS shows an orange dot while the mic is on.', toggle('wake', 'Listen for Hey Vector')) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), ''),
       plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), ''))}</div></div>`; },
 };
 function draw(name) { const s = $(`[data-name=${name}]`); if (SCREENS[name]) { s.innerHTML = SCREENS[name](); all('.panel', s).forEach(p => sizes.observe(p)); if (name === 'school') grade(); if (name === 'alerts') all('input', s).forEach(i => i.classList.add('t')); } }

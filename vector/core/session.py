@@ -12,6 +12,7 @@ from threading import Event, Lock, Thread, Timer
 
 from ..brain.base import BrainError
 from ..ears.base import SAMPLE_RATE
+from ..ears.wake import without_name
 from ..voice.base import SAMPLE_RATE as VOICE_RATE
 from .bus import Bus
 from .text import Sentences, speakable, strip_working, without_working
@@ -69,6 +70,7 @@ class Session:
     approvals = None  # yes-or-no questions waiting for you (see hands/approvals.py)
     notebook = None   # what it remembers about you (see core/notebook.py)
     _held: Turn | None = None
+    woken = False     # it's listening because it heard its name, not because you're holding a key
 
     def __init__(self, settings: dict, bus: Bus, ears, voice, brains, mic, player) -> None:
         self.bus, self.ears, self.voice, self.brains, self.mic, self.player = bus, ears, voice, brains, mic, player
@@ -96,6 +98,9 @@ class Session:
     def talk_up(self) -> None: self._jobs.put(self._up)
     def talk_abort(self) -> None: self._jobs.put(self._abort)
     def ask(self, text: str) -> None: self._jobs.put(lambda: self._typed(text) if self._ready else self._not_yet())
+    def woke(self) -> None: self._jobs.put(self._woke)
+    def heard_request(self, audio) -> None: self._jobs.put(lambda: self._take(audio))
+    def gave_up(self) -> None: self._jobs.put(self._abort)
     def announce(self, line: str) -> None: self._jobs.put(lambda: self._announce(line))
     def call(self, name: str) -> None: self._jobs.put(lambda: self._call(name))
     def use_brain(self, name: str) -> None: self._jobs.put(lambda: self._switch(name))
@@ -225,6 +230,7 @@ class Session:
             self.player.silence()
         else:
             self._interrupt()
+        self.woken = False
         self._pressed_at = time.monotonic()
         self.player.close()
         self._set(LISTENING)
@@ -286,6 +292,27 @@ class Session:
             self._set(IDLE)
             self.bus.send("turn_done", turn)
 
+    def _woke(self) -> None:
+        """It heard its name, so show that it's listening. The sound comes later, through heard_request."""
+        if self._ready:
+            if self.approvals and self.approvals.waiting:
+                self._held = self._turn
+            else:
+                self._interrupt()
+            self.woken = True
+            self._set(LISTENING)
+            self.bus.send("caption", "")
+
+    def _take(self, audio) -> None:
+        if not self._ready or not self.woken:
+            return
+        self.woken = False
+        if self._held or (self.approvals and self.approvals.waiting):
+            self._held = self._held or self._turn
+            Thread(target=self._hear_answer, args=(audio,), name="answer", daemon=True).start()
+        else:
+            self._begin(audio=audio)
+
     def _up(self) -> None:
         if self.state != LISTENING:
             return
@@ -304,7 +331,7 @@ class Session:
 
     def _hear_answer(self, audio=None, text: str | None = None) -> None:
         held, self._held = self._held, None
-        text = text or self.ears.transcribe(audio)
+        text = text or without_name(self.ears.transcribe(audio))
         self.bus.send("caption", text)
         if self.approvals.hear(text) is None:  # you said something else, so that's a no, and a new request
             self._jobs.put(lambda: self._begin(text=text))
@@ -314,7 +341,9 @@ class Session:
     def _abort(self) -> None:
         if self.state == LISTENING:
             self.mic.close()
-            self._set(IDLE)
+            self.woken = False
+            self._set(THINKING if self._held else IDLE)
+            self._held = None
 
     def _stopped(self) -> None:
         self.mic.close()
@@ -362,7 +391,7 @@ class Session:
         waiting.start()
         try:
             if text is None:
-                text = self.ears.transcribe(audio)
+                text = without_name(self.ears.transcribe(audio))
                 turn.mark("heard")
             if turn.cancel.is_set():
                 return
