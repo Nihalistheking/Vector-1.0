@@ -90,3 +90,16 @@ def test_connections_follow_the_same_rules():
     assert split("mcp__claude_ai_Gmail_4b024fbf__reply") == ("Gmail", "reply") and describe(gmail + "search_threads", {}) == "Searching Gmail"
     for q in ("Any new emails?", "Make me a study guide for chapter nine", "Find my essay in Google Drive", "write me a one page report on Rome", "Make a playlist for studying"): assert NEEDED.search(q), q
     for q in ("Why is the sky blue?", "What's next today?", "Tidy my Downloads folder", "Explain photosynthesis"): assert not NEEDED.search(q), q
+
+
+def test_coding_stays_inside_the_project(tmp_path, monkeypatch):
+    from pathlib import Path
+    from vector.brain.claude import coding, coding_step
+    monkeypatch.setattr(Path, "home", lambda: tmp_path); p = tmp_path / "robot"; (p / ".git").mkdir(parents=True); (p / "a.py").write_text("x")
+    c = lambda name, path="a.py", **given: coding(name, given, str(path), p).what
+    assert c("Read") == c("Grep") == s.GO and c("Edit") == c("Write", "new/b.py") == s.ASK
+    for bad in ("../x", "/etc/hosts", tmp_path / "other.py"): assert c("Read", bad) == s.NEVER == c("Edit", bad), bad
+    assert c("Edit", ".git/config") == s.NEVER and c("Edit", ".claude/settings.json") == s.NEVER and c("WebFetch") == s.NEVER
+    b = lambda command: coding("Bash", {"command": command}, str(p), p).what
+    assert b("ls -la") == s.GO and b("git diff") == s.GO and b("python3 a.py") == s.ASK and b("cat ~/.ssh/id_rsa") == s.ASK and b("cat ../x") == s.ASK and b("cat $HOME/x") == s.ASK and b("rm a.py") == s.NEVER and b(f"cat {p}/a.py") == s.GO
+    assert coding_step("Edit", {"file_path": "/x/Auto.java"}) == "Changing Auto.java"

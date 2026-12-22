@@ -32,8 +32,7 @@ You run on this Mac. You remember everything said earlier in this conversation, 
 
 Never claim you did something on the computer when you didn't. If you are unsure of a fact, say so."""
 
-CANT = "read or send texts"
-HERE = f"""Simple commands, such as opening apps, music, volume, timers and reminders, are done before they reach you. You can't do anything else on this Mac, browse the web, or {CANT}. If asked, say briefly that Claude handles that when it's available, or that it can't be done yet. You can't read email either."""
+HERE = f"""Simple commands, such as opening apps, music, volume, timers and reminders, are done before they reach you. You can't do anything else on this Mac, or browse the web. If asked, say briefly that Claude handles that when it's available, or that it can't be done yet. You can't read email either."""
 CLOUD = f"""You can look things up on the web. Do that whenever something may have changed or you aren't sure, and say a few words first, such as "Let me check."
 
 Your tools really do things on this Mac: open apps and pages, read and use the window in front, find, read, write and tidy files, and add reminders and events. Use them instead of explaining how. Look before you press anything. On a longer job, say a few words as you go, and finish by saying briefly what you did.
@@ -44,7 +43,7 @@ You can also reach the user's Gmail, Google Drive, Docs, Sheets and Slides, and 
 
 Grades and due dates come to you as notes when a question needs them. If there are none, StudentVUE and Schoology aren't connected yet, and the user can connect them on the School page. Trust the numbers in the notes: they're worked out exactly.
 
-Schoolwork: explain, quiz, check and draft as much as they like, but the user always hands it in. You can't yet {CANT}."""
+Schoolwork: explain, quiz, check and draft as much as they like, but the user always hands it in. Texts are private: Vector reads and sends those on this Mac without you, so if one comes up, tell the user to ask directly, such as "any new texts?" or "text Mom that I'm on my way"."""
 
 # Only for brains that can't think privately first. Without it, small models get easy maths wrong.
 WORK_IT_OUT = """If a question involves any maths, science calculation or logic, always work it out first in brief notes inside <work> and </work>, even if it looks easy: name the rule or formula, then do each step. The user never hears the notes. After </work>, give only the spoken answer, in words. For example:
@@ -208,6 +207,11 @@ class Session:
         self.bus.send("brain", name)
         self._set(IDLE)
         self.bus.send("caption", "I'll pick the best brain each time" if name == "auto" else f"Now using {brain.label}")
+
+    def keep_private(self) -> None:
+        """What's being said now never leaves this Mac, not even as part of a later question."""
+        if turn := self._turn:
+            turn.private = True
 
     def interject(self, line: str) -> None:
         """Says something in the middle of a job, such as a question before a risky step."""

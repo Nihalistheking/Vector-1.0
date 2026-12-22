@@ -38,6 +38,7 @@ class Hands:
     day: object = None
     timers: object = None
     memory: object = None
+    coder: Callable[[Path, str], str] | None = None
     blocked: Callable[[], tuple[str, ...]] = lambda: safety.BLOCKED_APPS
     report: Callable[[str], None] = lambda step: None
     did: Callable[[dict], None] = lambda entry: None
@@ -167,6 +168,12 @@ class Hands:
         screen.keys(combo, screen.peek().pid)
         return f"Pressed {combo}."
 
+    def _code(self, folder: str, task: str) -> str:
+        place = files.full(folder)
+        if not place.is_dir() or place.resolve() == files.HOME.resolve():
+            raise Trouble(f"There's no project folder at {files.short(place)}.")
+        return self.coder(place, task)
+
     # Your day
     def _remind(self, what: str, when: str = "") -> str:
         at = datetime.fromisoformat(when) if when else None
@@ -199,6 +206,7 @@ class Hands:
                  lambda words, folder="~": files.find(words, folder), lambda words, folder="~", cloud=True: f("read", files.full(folder)) if folder != "~" else OK, steps=lambda words, folder="": f"Looking for “{words[:40]}”", optional=("folder",)),
             Tool("list_folder", "List what's in a folder, newest first.", {"folder": text("Such as ~/Downloads")}, lambda folder: files.look_in(folder), lambda folder, cloud=True: f("read", files.full(folder)), steps=lambda folder: f"Looking in {Path(folder).name}"),
             Tool("read_file", "Read a document, PDF or text file.", {"path": text("Such as ~/Documents/notes.pdf")}, lambda path: files.read(path), lambda path, cloud=True: f("read", files.full(path)), steps=lambda path: f"Reading {Path(path).name}"),
+            Tool("look_at_picture", "See a photo, screenshot or scan, such as a picture of homework.", {"path": text("Such as ~/Downloads/worksheet.jpg")}, lambda path: files.picture(path), lambda path, cloud=True: f("read", files.full(path)), steps=lambda path: f"Looking at {Path(path).name}"),
             Tool("write_file", "Save a document or text file. For anything to read or print use .docx, and write the text as Markdown: it becomes real headings, lists and tables. Use a new name unless the user asked to change a file.", {"path": text("Such as ~/Documents/Study guide.docx"), "text": text("The whole contents")},
                  self._write, lambda path, text, cloud=True: f("change" if exists(path) else "make", files.full(path)), lambda path, text: f"Shall I change {Path(path).name}?", lambda path, text: f"Saving {Path(path).name}"),
             Tool("make_folder", "Make a folder.", {"path": text("Such as ~/Documents/Chemistry")}, lambda path: files.make_folder(path), lambda path, cloud=True: f("make", files.full(path)), steps=lambda path: f"Making {Path(path).name}"),
@@ -212,6 +220,9 @@ class Hands:
         if self.day:
             tools += [Tool("add_reminder", "Add a reminder.", {"what": text("What to remember"), "when": text("Local date and time, like 2026-12-24T17:00. Leave out if there isn't one")}, self._remind, steps=lambda what, when="": "Adding a reminder", optional=("when",)),
                       Tool("add_event", "Add something to the calendar.", {"what": text("What it is"), "start": text("Local date and time, like 2026-12-24T17:00"), "end": text("Leave out for one hour")}, self._event, steps=lambda **_: "Adding it to your calendar", optional=("end",))]
+        if self.coder:
+            tools += [Tool("work_on_code", "Write, fix or explain code in one project folder. It can read, change and run things there, asks the user before the first change, and may take a few minutes. Give it the whole request.",
+                           {"folder": text("The project's folder, such as ~/Documents/GitHub/robot"), "task": text("Everything it should do, in full sentences")}, self._code, lambda folder, task, cloud=True: f("read", files.full(folder)), steps=lambda folder, task: f"Opening {Path(folder).name}")]
         if self.memory:
             tools += [Tool("remember", "Remember a lasting fact or preference about the user, when they ask or when it will clearly help later. Never anything secret.", {"fact": text("One short sentence, such as: Plays trumpet in the school band")}, lambda fact: self.memory.add(fact), lambda fact, cloud=True: safety.type_text(fact, fact[:0]), steps=lambda fact: "Remembering that")]
         return tools

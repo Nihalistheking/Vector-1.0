@@ -78,6 +78,8 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .hints{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 20px;min-height:32px}
 .hints button{min-height:32px;padding:0 2px;background:none;box-shadow:none;clip-path:none;color:var(--soft);font-size:14px}.hints button:hover{color:var(--hot);text-shadow:0 0 14px var(--ice)}
 
+.dragging .corebox::after{content:"";position:absolute}.dragging #dial{filter:drop-shadow(0 0 22px var(--ice))}
+
 /* What's ready while it wakes up */
 .boot{display:flex;gap:22px;justify-content:center;color:var(--dim);font-size:14px;transition:opacity .5s}.boot span{display:flex;align-items:center;gap:8px;transition:color .4s}
 .boot span::before{content:"";width:9px;height:9px;border-radius:50%;border:1.5px dashed currentColor;animation:spin 2.4s linear infinite}

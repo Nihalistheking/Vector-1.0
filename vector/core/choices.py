@@ -29,7 +29,7 @@ class Choices:
     def __init__(self, path: Path, settings: dict) -> None:
         self._path = path
         self.now = {"panels": True, "name": str(settings["brain"].get("call_you", "")).strip(), "use_name": True,
-                    "sounds": True, "calm": False, "wake": False, "nap": False, "brain": settings["brain"].get("active", "auto"), "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
+                    "sounds": True, "calm": False, "wake": False, "nap": False, "mail": True, "brain": settings["brain"].get("active", "auto"), "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
         for key, value in read_file(path, {}).items():
             if self._fits(key, value):
                 self.now[key] = value

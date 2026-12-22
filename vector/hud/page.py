@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+import AppKit as A
 import Foundation as F
 import WebKit as W
 
@@ -22,6 +23,33 @@ class _Mail(F.NSObject):
             log.exception("Couldn't use a message from the screen")
 
 
+class _DropWeb(W.WKWebView):
+    """The app window's page, which also takes files you drop on it."""
+    def _files(self, info) -> list[str]:
+        only_files = {A.NSPasteboardURLReadingFileURLsOnlyKey: True}
+        return [str(u.path()) for u in info.draggingPasteboard().readObjectsForClasses_options_([F.NSURL], only_files) or []]
+
+    def draggingEntered_(self, info):
+        if not self._files(info):
+            return A.NSDragOperationNone
+        self.page.hear("drag", True)
+        return A.NSDragOperationCopy
+
+    def draggingUpdated_(self, info):
+        return A.NSDragOperationCopy
+
+    def draggingExited_(self, info):
+        self.page.hear("drag", False)
+
+    def prepareForDragOperation_(self, info):
+        return True
+
+    def performDragOperation_(self, info):
+        self.page.hear("drag", False)
+        self.page._tell("dropped", self._files(info))
+        return True
+
+
 class Page:
     def __init__(self, file: str, about: dict, size: tuple[float, float], tell: Callable, catch_up: Callable) -> None:
         self._tell, self._catch_up, self._ready = tell, catch_up, False
@@ -32,7 +60,10 @@ class Page:
         inbox.addScriptMessageHandler_name_(self._mail, "vector")
         inbox.addUserScript_(W.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
             f"window.VECTOR={json.dumps(about)}", W.WKUserScriptInjectionTimeAtDocumentStart, True))
-        self.view = W.WKWebView.alloc().initWithFrame_configuration_(F.NSMakeRect(0, 0, *size), config)
+        self.view = (_DropWeb if about.get("mode") == "window" else W.WKWebView).alloc().initWithFrame_configuration_(F.NSMakeRect(0, 0, *size), config)
+        if about.get("mode") == "window":
+            self.view.page = self
+            self.view.registerForDraggedTypes_([A.NSPasteboardTypeFileURL])
         self.view.setValue_forKey_(False, "drawsBackground")
         self.view.loadFileURL_allowingReadAccessToURL_(F.NSURL.fileURLWithPath_(str(WEB / file)),
                                                        F.NSURL.fileURLWithPath_(str(WEB)))

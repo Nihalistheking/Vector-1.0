@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import logging
+import re
 import signal
 import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from threading import Thread
 
 import AppKit as A
 import AVFoundation as AV
 import Foundation as F
 import objc
+import Quartz as Q
 from PyObjCTools import AppHelper
 
 from .brain.switchboard import Switchboard
@@ -27,7 +30,7 @@ from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
 from .ears.wake import Wake
-from .hands import keychain, mac, school
+from .hands import keychain, mac, safety, school, texting
 from .hands.approvals import Approvals
 from .hands.day import Day, for_screen, in_words
 from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_for_screen
@@ -40,6 +43,7 @@ from .voice.chimes import Chimes
 from .voice.player import Player
 
 log = logging.getLogger("vector")
+SCREENS = ("Home", "School", "Activity", "Workflow", "Alerts", "Controls")
 KEY_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
 
 
@@ -89,6 +93,9 @@ class VectorApp(F.NSObject):
         self.session.facts.add(ABOUT_SCHOOL, "School", lambda: school.in_words(self.courses or [], self.assignments or [], datetime.now().date()))
         self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
         self.notebook = Notebook(config.DATA / "memory.md")
+        self.dropped: tuple[float, list[str]] = (0, [])
+        self.session.facts.add(re.compile(""), "Files the user just dropped on you (use read_file or look_at_picture, or work_on_code for a project)",
+                               lambda: "\n".join(self.dropped[1]) if time.monotonic() - self.dropped[0] < 900 else "")
         self.approvals = Approvals(lambda q: AppHelper.callAfter(self.hud.hear, "ask", q), self.session.interject)
         self.hands = Hands(self.approvals, self.day, self.timers, self.notebook, report=lambda step: self.bus.send("step", step),
                            did=lambda entry: AppHelper.callAfter(self.hud.hear, "did", entry))
@@ -99,6 +106,9 @@ class VectorApp(F.NSObject):
         self.session.approvals, self.session.notebook = self.approvals, self.notebook
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
+            self.hands.coder = self.brains.cloud.workshop
+            self.hands.tools = {t.name: t for t in self.hands._tools()}
+        self.mailSeen: set[str] | None = None
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
         self.bus.on("caption", lambda text: setattr(self, "lastSaid", text or self.lastSaid))
@@ -116,6 +126,8 @@ class VectorApp(F.NSObject):
         self.showPermissions()
         every(15, lambda _: self.keepTime())
         Thread(target=self.watchTexts, name="texts", daemon=True).start()
+        Thread(target=self.watchMail, name="mail", daemon=True).start()
+        Thread(target=self.watchMusic, name="music", daemon=True).start()
         every(1800, lambda _: self.readSchool())
         self.readSchool()
         every(60, lambda _: self.readDay())
@@ -294,6 +306,40 @@ class VectorApp(F.NSObject):
             time.sleep(4 if any(before.values()) else 20)
 
     @objc.python_method
+    def watchMail(self) -> None:
+        """Looks for new mail every ten minutes while you're using the Mac. The first look only remembers what's there."""
+        while True:
+            time.sleep(90 if self.mailSeen is None else 600)
+            cloud = self.brains.cloud
+            tight = cloud.tightest() if cloud else None
+            away = Q.CGEventSourceSecondsSinceLastEventType(Q.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF) > 900
+            if not cloud or not self.choices.now["mail"] or not cloud.signed_in or away or (tight and tight["left"] < 20):
+                continue
+            mail = cloud.new_mail()
+            if mail is None:
+                continue
+            new = [] if self.mailSeen is None else [m for m in mail if m["id"] not in self.mailSeen]
+            self.mailSeen = (self.mailSeen or set()) | {m["id"] for m in mail}
+            for m in new[:3]:
+                AppHelper.callAfter(self.notify, m["from"][:60], "Gmail", m["subject"][:200])
+
+    @objc.python_method
+    def watchMusic(self) -> None:
+        """What's playing in Spotify, only while a screen shows it, and only once you've allowed it."""
+        shown = None
+        while True:
+            time.sleep(5)
+            if not self.hud.showing:
+                continue
+            try:
+                now = mac.now_playing() if mac.spotify_open() and permissions.may_control("com.spotify.client") else None
+            except mac.Trouble:
+                now = None
+            if now != shown:
+                shown = now
+                AppHelper.callAfter(self.hud.hear, "music", now)
+
+    @objc.python_method
     def keepTime(self) -> None:
         """Reminders that are due, and routines."""
         now = datetime.now()
@@ -361,6 +407,13 @@ class VectorApp(F.NSObject):
             keychain.forget(value)
             self.courses, self.assignments = (None, self.assignments) if value == "studentvue" else (self.courses, None)
             self.readSchool()
+        elif what == "dropped" and isinstance(value, list):
+            good = [p for p in value[:8] if safety.file("read", p)]
+            if good:
+                self.dropped = (time.monotonic(), good)
+                self.hud.hear("dropped", {"name": Path(good[0]).name if len(good) == 1 else f"those {len(good)} files"})
+            else:
+                self.hud.hear("caption", "I can't open that one.")
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -390,6 +443,14 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def answerAtOnce(self, text: str) -> str | None:
         """Runs on the conversation's thread, so anything on screen is passed to the main one."""
+        who = texting.wants_reading(text)
+        if who is not None:
+            self.session.keep_private()
+            texts = self.inbox.recent(30 if who else 4)
+            return texting.aloud(texts, who) if texts is not None else "I can't read your texts until Full Disk Access is on. You can turn it on under Controls."
+        if sending := texting.wants_sending(text):
+            self.session.keep_private()
+            return self.sendText(*sending)
         command = commands.spot(text)
         if command is None:
             return instant.answer(text)
@@ -402,6 +463,17 @@ class VectorApp(F.NSObject):
         else:
             return self.doNow(command, text)
         return command.reply
+
+    @objc.python_method
+    def sendText(self, app: str, who: str, what: str) -> str:
+        """Always asks first, and shows exactly who and what."""
+        try:
+            name, number = texting.People().find(who)
+            if not self.approvals.ask(f"Shall I send this to {name}?", f"“{what}”"):
+                return "All right, I won't send it."
+            return texting.fill_whatsapp(number, what) if app == "WhatsApp" else texting.send(number, what)
+        except mac.Trouble as e:
+            return str(e)
 
     @objc.python_method
     def doNow(self, command, text: str) -> str | None:
@@ -502,6 +574,7 @@ class VectorApp(F.NSObject):
              ("Quit Vector", "terminate:", "q"))
         menu("Edit", ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), None, ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
              ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"))
+        menu("View", *((title, "showScreen:", str(i + 1)) for i, title in enumerate(SCREENS)))
         menu("Window", ("Open Vector", "openVector:", "0"), ("Minimize", "performMiniaturize:", "m"),
              ("Close", "performClose:", "w"))
         A.NSApp.setMainMenu_(bar)
@@ -547,6 +620,9 @@ class VectorApp(F.NSObject):
 
     def menuWillOpen_(self, _):
         self.talkItem.setTitle_("Finish talking" if self.session.state == LISTENING else "Start talking")
+
+    def showScreen_(self, sender):
+        self.hud.open(str(sender.title()).lower())
 
     def openVector_(self, _):
         self.hud.open()

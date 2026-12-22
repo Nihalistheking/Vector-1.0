@@ -25,13 +25,15 @@ class Trouble(Exception):
 
 
 def script(source: str) -> str:
-    """Runs a line of AppleScript inside Vector, so macOS asks for permission in Vector's name."""
-    result, error = F.NSAppleScript.alloc().initWithSource_(source).executeAndReturnError_(None)
-    if error:
-        code, message = error.get("NSAppleScriptErrorNumber"), error.get("NSAppleScriptErrorBriefMessage") or "unknown problem"
-        log.warning("AppleScript %s: %s", code, message)
-        raise Trouble("macOS hasn't let me control that app yet. You can turn it on in System Settings, under Privacy and Automation." if code == -1743 else "That app didn't do what I asked.")
-    return str(result.stringValue() or "")
+    """Runs a line of AppleScript. macOS asks for permission in Vector's name, because Vector started it."""
+    try:
+        done = subprocess.run(["/usr/bin/osascript", "-e", source], capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired as e:
+        raise Trouble("That app didn't answer.") from e
+    if done.returncode:
+        log.warning("AppleScript: %s", done.stderr.strip()[-160:])
+        raise Trouble("macOS hasn't let me control that app yet. You can turn it on in System Settings, under Privacy and Automation." if "-1743" in done.stderr else "That app didn't do what I asked.")
+    return done.stdout.rstrip("\n")
 
 
 def quoted(text: str) -> str:
@@ -103,13 +105,13 @@ def dark_mode(on: bool) -> str:
 
 
 # Music, in Spotify
-def _spotify_open() -> bool:
+def spotify_open() -> bool:
     return bool(A.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.spotify.client"))
 
 
 def music(action: str) -> str:
     """play, pause, next, back or what."""
-    if not _spotify_open():
+    if not spotify_open():
         if action != "play":
             raise Trouble("Spotify isn't open.")
         subprocess.run(["/usr/bin/open", "-g", "-b", "com.spotify.client"], check=False, timeout=15)
@@ -123,7 +125,7 @@ def music(action: str) -> str:
 
 def now_playing() -> dict | None:
     """What's on, or None. It never opens Spotify just to look."""
-    if not _spotify_open():
+    if not spotify_open():
         return None
     parts = script('tell application "Spotify" to if player state is playing then return (name of current track) & "\\n" & (artist of current track) & "\\n" & '
                    '(round ((player position) * 100000 / (duration of current track)))').split("\n")

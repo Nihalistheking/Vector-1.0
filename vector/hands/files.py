@@ -70,6 +70,20 @@ def read(path: str, most: int = 40_000) -> str:
     return text[:most] + (f"\n…(cut off here; the file has {len(text):,} characters)" if len(text) > most else "")
 
 
+def picture(path: str, most: int = 1600) -> bytes:
+    """A photo or scan as a JPEG a brain can look at."""
+    import tempfile
+    p = full(path)
+    if not p.is_file():
+        raise Trouble(f"There's no picture at {short(p)}.")
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "small.jpg"
+        done = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "75", "-Z", str(most), str(p), "--out", str(out)], capture_output=True, timeout=30)
+        if done.returncode or not out.exists():
+            raise Trouble("I couldn't open that as a picture.")
+        return out.read_bytes()
+
+
 def write(path: str, text: str) -> str:
     """Makes a file. Word and web documents get proper headings, lists and tables."""
     p = full(path)
