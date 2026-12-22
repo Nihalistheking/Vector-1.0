@@ -348,17 +348,30 @@ class Mind:
         return back
 
     def sweep(self, to_trash: Callable[[str], object], now: date | None = None) -> int:
-        """What has been in the pile for 30 days goes to the Trash."""
+        """What has been in the pile for 30 days goes to the Trash, in one folder for each day you pruned. Returns how many notes went."""
         with self._lock:
-            pile, late = self.pruned(), ((now or date.today()) - timedelta(days=KEEP_PRUNED)).isoformat()
-            old = [e for e in pile if e["when"] < late]
-            for e in old:
-                if (self._pile / e["file"]).exists():
-                    to_trash(str(self._pile / e["file"]))
-                pile.remove(e)
-            if old:
+            pile, late, n = self.pruned(), ((now or date.today()) - timedelta(days=KEEP_PRUNED)).isoformat(), 0
+            for day in sorted({e["when"] for e in pile if e["when"] < late}):
+                old, folder = [e for e in pile if e["when"] == day], self._pile / f"Pruned from my second brain, {day}"
+                folder.mkdir(exist_ok=True)
+                for e in old:
+                    if (self._pile / e["file"]).exists():
+                        (self._pile / e["file"]).rename(folder / e["file"])
+                try:
+                    if any(folder.iterdir()):
+                        to_trash(str(folder))
+                    else:
+                        folder.rmdir()
+                except Exception:
+                    log.warning("Couldn't move old pruned notes to the Trash, so they stay in the pile", exc_info=True)
+                    for f in list(folder.iterdir()):
+                        f.rename(self._pile / f.name)
+                    folder.rmdir()
+                    continue
+                pile, n = [e for e in pile if e["when"] != day], n + len(old)
+            if n:
                 save_file(self._pile_list, pile)
-            return len(old)
+            return n
 
     def worth_pruning(self, now: date | None = None, most: int = 12) -> list[dict]:
         """What it would cut, and why. It never cuts anything itself."""

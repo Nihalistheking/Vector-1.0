@@ -540,9 +540,12 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def startMind(self) -> None:
         """First what it already knows: what you asked it to remember. Then the big read, whenever you're away."""
-        if remembered := [f for f in self.notebook.facts() if f not in {x.text for x in self.mind.get("You").facts}]:
-            self.mind.learn([{"name": "You", "facts": remembered}])
-        self.mind.sweep(files.trash)
+        try:
+            if remembered := [f for f in self.notebook.facts() if f not in {x.text for x in self.mind.get("You").facts}]:
+                self.mind.learn([{"name": "You", "facts": remembered}])
+            self.mind.sweep(files.trash)
+        except Exception:
+            log.exception("The second brain couldn't tidy up")  # and carries on with the rest
         log.info("Your second brain has %d notes", len(self.mind))
         Thread(target=self.watchNotes, name="notes", daemon=True).start()
         if not os.environ.get("VECTOR_DATA"):  # a test with throwaway settings must never go through your real files
@@ -584,12 +587,15 @@ class VectorApp(F.NSObject):
         day = datetime.now().date()
         while True:
             time.sleep(60)
-            if self.mind.reload():
-                self.mindChanged()
-            self.suggestPruning()
-            if datetime.now().date() != day:
-                day = datetime.now().date()
-                self.mind.sweep(files.trash)
+            try:
+                if self.mind.reload():
+                    self.mindChanged()
+                self.suggestPruning()
+                if datetime.now().date() != day:
+                    day = datetime.now().date()
+                    self.mind.sweep(files.trash)
+            except Exception:
+                log.exception("Looking after the second brain hit a problem")
 
     @objc.python_method
     def youAreAway(self) -> bool:

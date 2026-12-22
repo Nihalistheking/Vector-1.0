@@ -1,6 +1,7 @@
 """The second brain, with made-up notes in a throwaway folder."""
 import os
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -68,7 +69,7 @@ def test_pruning_waits_30_days_and_can_be_undone(mind):
     n = len(mind); assert mind.prune(["Eli"], date(2026, 12, 1)) == ["Eli"] and mind.get("Eli") is None and mind.search("guitar") == [] and len(mind) == n - 1
     assert mind.restore([mind.pruned()[0]["file"]]) == ["Eli"] and mind.search("guitar")[0][0].name == "Eli" and mind.pruned() == []
     gone = mind.prune(["School"], date(2026, 12, 1)); assert set(gone) == {"School", "Chemistry", "Gatsby essay"} and "School" not in mind.branches() and mind.prune(["You", "nobody"]) == []
-    trashed = []; assert mind.sweep(trashed.append, date(2026, 12, 20)) == 0 and mind.sweep(trashed.append, date(2027, 1, 2)) == 3 and len(trashed) == 3 and mind.pruned() == []
+    trashed = []; assert mind.sweep(trashed.append, date(2026, 12, 20)) == 0 and mind.sweep(trashed.append, date(2027, 1, 2)) == 3 and [Path(t).name for t in trashed] == ["Pruned from my second brain, 2026-12-01"] and len(list(Path(trashed[0]).iterdir())) == 3 and mind.pruned() == []
 
 
 def test_it_joins_a_pruned_note_with_what_it_has_learned_since(mind):
@@ -195,3 +196,9 @@ def test_every_cluster_hangs_from_its_branch(tmp_path):
     m = Mind(tmp_path / "b"); m.learn([{"name": "Labs", "kind": "topic", "branch": "School", "file": "~/labs"}] + [{"name": f"Lab {i}", "kind": "file", "branch": "School", "file": f"~/labs/{i}", "links": ["Labs"]} for i in range(5)] + [{"name": "Lone", "kind": "file", "branch": "School", "file": "~/lone"}, {"name": "Eli", "kind": "person", "facts": ["Did Lab 3 with you"], "links": ["Lab 3"]}])
     g = m.graph(); name = [n["name"] for n in g["nodes"]]; ties = {frozenset((name[a], name[b])) for a, b in g["links"]}; assert name[0] == "You"
     assert {frozenset(x) for x in (("School", "Labs"), ("School", "Lone"), ("You", "School"), ("You", "People"), ("People", "Eli"), ("Labs", "Lab 3"), ("Eli", "Lab 3"))} <= ties and frozenset(("School", "Lab 3")) not in ties
+
+
+def test_a_trash_that_says_no_loses_nothing(tmp_path):
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Kite", "branch": "Ideas", "facts": ["Build a kite"]}]); m.prune(["Kite"], date(2026, 11, 1))
+    def refuse(path): raise OSError("no")
+    assert m.sweep(refuse, date(2026, 12, 20)) == 0 and len(m.pile()) == 1 and m.restore(m.pile()[0]["files"]) == ["Kite"] and m.get("Kite").facts[0].text == "Build a kite"
