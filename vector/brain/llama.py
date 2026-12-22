@@ -222,7 +222,7 @@ class LlamaBrain(Brain):
         for _ in self._ask(server, messages, Event(), 1):
             pass
 
-    def reply(self, messages: list[dict], cancel: Event, max_tokens: int = 1024) -> Iterator[str]:
+    def reply(self, messages: list[dict], cancel: Event, effort: str | None = None, max_tokens: int = 1024) -> Iterator[str]:
         self.start()
         with self._lock:
             server = self._server

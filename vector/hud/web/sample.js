@@ -18,7 +18,7 @@ const SAMPLE = {
   job: {title: 'Chem study guide', brain: 'Claude Opus 5.6, high', steps: [
     {what: 'Read your class notes', did: true, took: '0:41'}, {what: 'Found 6 practice problems', did: true, took: '1:12'},
     {what: 'Writing the answers', doing: true}, {what: 'Save it to Google Docs'}, {what: 'Tell you it’s ready'}]},
-  claude: 62,
+  claude: {on: true, left: 62, window: 'five_hour', until: '7:30 PM'},
   messages: [{who: 'Mom', text: 'Dinner at 7?', at: '4:02'}, {who: 'Alex', text: 'did you finish the lab', at: '3:48'}, {who: 'Ms. Rivera', text: 'Lab makeup time', at: '2:40'}],
   mac: {memory: 84, cpu: 23, gpu: 61, battery: 82},
   music: {title: 'Focus playlist', by: 'Playing in Spotify', done: 38},

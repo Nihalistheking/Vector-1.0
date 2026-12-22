@@ -8,7 +8,7 @@ from .base import Hud
 from .page import Page
 
 ORB = (520, 240)       # the orb's own small window, with room for words beside it
-KEEP = {"state", "caption", "brain", "keys", "choices", "alerts", "mac", "claude_on"}  # what a page needs to catch up
+KEEP = {"state", "caption", "brain", "claude", "keys", "choices", "alerts", "mac", "today", "permissions"}  # what a page needs to catch up
 TALKING = {"listening", "thinking", "speaking"}
 
 

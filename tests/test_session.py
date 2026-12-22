@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from vector.brain.base import BrainError
+from vector.brain.switchboard import Pick
 from vector.core.bus import Bus
 from vector.core import session
 from vector.core.session import Session
@@ -40,12 +41,13 @@ class Player:
 
 
 class Brains:
-    brains = {}
+    brains, cloud, auto, shows_working, label = {}, False, True, True, "Fake"
     def __init__(self): self.brain, self.pieces, self.seen, self.problem = self, ["It is noon, sir. ", "Shall I ring for lunch?"], [], None
+    def pick(self, text): return Pick(self, "Fake")
     def start(self): pass
     def stop(self): pass
     def prepare(self, messages): self.prepared = messages
-    def reply(self, messages, cancel):
+    def reply(self, messages, cancel, effort=None):
         self.seen.append(messages)
         if self.problem: raise BrainError(self.problem)
         yield from self.pieces
@@ -100,13 +102,13 @@ def test_working_is_hidden_but_remembered(v):
 
 def test_it_fills_a_long_silence_once(v):
     v.player.auto = True; v.s.fill_after = 0.15; v.s._fillers = {w: np.ones(5, dtype=np.float32) for w in session.FILLERS}
-    def slow(messages, cancel): time.sleep(0.3); yield "It is noon, sir."
+    def slow(messages, cancel, effort=None): time.sleep(0.3); yield "It is noon, sir."
     v.brains.reply = slow; v.s.ask("time?"); until(lambda: v.s.history and v.s.state == "idle")
     assert [c for c in v.captions if c in session.FILLERS] == ["Let me see."] and v.captions[-1] == "It is noon, sir."
     assert v.s.history[-1]["content"] == "It is noon, sir."
-    v.captions.clear(); v.brains.reply = lambda m, c: iter(["<work>3x3</work>", "It is nine, sir."]); v.s.ask("3x3?"); until(lambda: "It is nine, sir." in v.captions)
+    v.captions.clear(); v.brains.reply = lambda m, c, e=None: iter(["<work>3x3</work>", "It is nine, sir."]); v.s.ask("3x3?"); until(lambda: "It is nine, sir." in v.captions)
     assert v.captions.index("Let me work that out.") < v.captions.index("It is nine, sir.")
-    until(lambda: v.s.state == "idle"); v.captions.clear(); v.brains.reply = lambda m, c: iter(["Right away, sir."]); v.s.ask("hi"); until(lambda: "Right away, sir." in v.captions)
+    until(lambda: v.s.state == "idle"); v.captions.clear(); v.brains.reply = lambda m, c, e=None: iter(["Right away, sir."]); v.s.ask("hi"); until(lambda: "Right away, sir." in v.captions)
     time.sleep(0.25); assert not set(v.captions) & set(session.FILLERS)
 
 
@@ -120,12 +122,12 @@ def test_talking_over_it_interrupts(v):
 
 def test_what_it_calls_you(v):
     assert "Never call the user sir" in v.brains.prepared[0]["content"]
-    v.s.call_you = "boss"; assert "call the user boss" in v.s._instructions()["content"]
+    v.s.call_you = "boss"; assert "call the user boss" in v.s._instructions(v.brains)["content"]
 
 
 def test_stop_is_immediate_while_thinking(v):
     gate = Event()
-    def slow(messages, cancel):
+    def slow(messages, cancel, effort=None):
         while not cancel.wait(0.01): pass
         gate.set(); return; yield
     v.brains.reply = slow

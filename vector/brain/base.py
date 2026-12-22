@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from threading import Event
 from typing import Iterator
 
@@ -11,10 +12,14 @@ class BrainError(Exception):
 
 
 class Brain(ABC):
+    cloud = False          # True if what you say leaves this Mac
+    shows_working = True   # True if it needs to write its working out first, which nobody hears
+
     def __init__(self, settings: dict) -> None:
         self.settings = settings
         self.label: str = settings.get("label", "Brain")
         self.needs_gb: float = float(settings.get("needs_gb", 0))
+        self.report: Callable[[str], None] = lambda step: None  # told what it's doing, such as "Searching the web"
 
     def unavailable_reason(self) -> str | None:
         """Why this brain can't be used right now, or None if it can."""
@@ -36,5 +41,5 @@ class Brain(ABC):
         """Free everything it was using."""
 
     @abstractmethod
-    def reply(self, messages: list[dict], cancel: Event) -> Iterator[str]:
-        """Yield the answer in pieces, and end quickly once cancel is set."""
+    def reply(self, messages: list[dict], cancel: Event, effort: str | None = None) -> Iterator[str]:
+        """Yield the answer in pieces, and end quickly once cancel is set. `effort` is how hard to think, if it can choose."""

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 CORNERS = ("bottom_right", "bottom_left", "top_right", "top_left")
+BRAINS = ("auto", "local", "claude")
 
 
 def save_file(path: Path, data) -> None:
@@ -28,7 +29,7 @@ class Choices:
     def __init__(self, path: Path, settings: dict) -> None:
         self._path = path
         self.now = {"panels": True, "name": str(settings["brain"].get("call_you", "")).strip(), "use_name": True,
-                    "sounds": True, "calm": False, "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
+                    "sounds": True, "calm": False, "brain": settings["brain"].get("active", "auto"), "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
         for key, value in read_file(path, {}).items():
             if self._fits(key, value):
                 self.now[key] = value
@@ -36,6 +37,8 @@ class Choices:
     def _fits(self, key: str, value) -> bool:
         if key == "corner":
             return value in CORNERS
+        if key == "brain":
+            return value in BRAINS
         return key in self.now and type(value) is type(self.now[key]) and (key != "name" or len(value) <= 40)
 
     def set(self, key: str, value) -> bool:

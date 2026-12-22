@@ -24,7 +24,7 @@ captions = true            # shows what Vector says beside the orb
 # The rest, such as panels, sounds and the orb's corner, is under Controls in the app.
 
 [brain]
-active = "local"           # which of the brains below to start with
+active = "auto"            # picks a brain for each question. Or name one of the brains below
 call_you = "Nihal"         # until you change it under Controls in the app
 fill_silence_after = 2.0   # says "let me think" if an answer takes longer than this. 0 turns it off
 remember_turns = 12        # how many back-and-forths it keeps in mind
@@ -43,5 +43,7 @@ guess_ahead = 3            # predicts a few words at a time, about a third faste
 temperature = 0.6          # higher is more playful, lower is more careful
 
 [brains.claude]
-engine = "claude"
-label = "Claude"
+engine = "claude"          # signed in with your Claude plan
+label = "Claude Opus 5.6"
+model = "claude-opus-5-6"
+keep_back_percent = 10     # below this much left, Qwen4 takes over

@@ -16,9 +16,9 @@ def main():
     brains = Switchboard(s); brains.start()
     try:
         for chat in CHATS:
-            v = object.__new__(Session); v.history, v.remember, v.call_you = [], 12, ""
+            v = object.__new__(Session); v.history, v.remember, v.call_you, v.brains = [], 12, "", brains
             for q in chat:
-                m = v._messages(q); t = time.monotonic(); first = None; a = ""
+                m = v._messages(q, brains.brain); t = time.monotonic(); first = None; a = ""
                 for p in brains.brain.reply(m, Event()): first = first or time.monotonic() - t; a += p
                 v._remember(m[-1]["content"], a, False); print(f"\nYOU     {q}\nVECTOR  {a}   [{first or 0:.2f}s]")
             print("-" * 20)

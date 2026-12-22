@@ -13,7 +13,7 @@ import objc
 from PyObjCTools import AppHelper
 
 from .brain.switchboard import Switchboard
-from .core import commands, config, permissions
+from .core import commands, config, instant, permissions
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core.choices import Choices
@@ -57,14 +57,17 @@ class VectorApp(F.NSObject):
 
         self.bus = Bus()
         self.mic, self.player = Microphone(), Player()
+        s["brain"]["active"] = self.choices.now["brain"]
         self.brains = Switchboard(s)
+        if self.brains.cloud:
+            self.brains.cloud.on_limits = lambda _: AppHelper.callAfter(self.showClaude)
         self.session = Session(s, self.bus, build("ears", s["ears"]), build("voice", s["voice"]), self.brains,
                                self.mic, self.player)
         self.session.before = self.answerAtOnce
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
-        for topic in ("caption", "heard", "said", "voice", "progress", "mode"):
+        for topic in ("caption", "heard", "said", "voice", "pick", "step", "progress", "mode"):
             self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
         self.keys = Hotkeys(KeyLogic(s["keys"]["talk"], s["keys"]["stop"], self.session.talk_down, self.session.talk_up,
                                      self.session.talk_abort, self.session.stop))
@@ -93,6 +96,23 @@ class VectorApp(F.NSObject):
             self.chime("heard")
         elif state == "idle" and before == "loading":
             self.chime("open")
+            self.showClaude()
+
+    @objc.python_method
+    def showClaude(self) -> None:
+        cloud = self.brains.cloud
+        tight = cloud.tightest() if cloud else None
+        self.hud.hear("claude", {"on": bool(cloud and cloud.signed_in), "left": tight and tight["left"], "until": tight and tight["until"],
+                                 "window": tight and tight["window"], "resting": bool(cloud and cloud.signed_in and cloud.unavailable_reason())})
+
+    @objc.python_method
+    def signInToClaude(self) -> None:
+        """Claude's own page opens in your browser. Vector never sees your password."""
+        def go() -> None:
+            ok = self.brains.cloud.sign_in()
+            AppHelper.callAfter(self.showClaude)
+            AppHelper.callAfter(self.hud.hear, "caption", "Claude is ready." if ok else "The Claude sign-in didn't finish.")
+        Thread(target=go, daemon=True).start()
 
     @objc.python_method
     def chime(self, name: str) -> None:
@@ -142,11 +162,16 @@ class VectorApp(F.NSObject):
             self.notify(str(value["who"])[:60], str(value["app"])[:30], str(value["text"])[:500])
         elif what == "open_keys":
             self.openKeySettings_(None)
+        elif what == "sign_in" and self.brains.cloud:
+            self.signInToClaude()
 
     @objc.python_method
     def choose(self, key: str, value) -> None:
-        if self.choices.set(key, value) and key in ("name", "use_name"):
-            self.session.call(self.choices.call_you)
+        if self.choices.set(key, value):
+            if key in ("name", "use_name"):
+                self.session.call(self.choices.call_you)
+            elif key == "brain":
+                self.session.use_brain(value)
         self.hud.hear("choices", self.choices.now)
         self.panelItem.setState_(self.choices.now["panels"])
 
@@ -155,7 +180,7 @@ class VectorApp(F.NSObject):
         """Runs on the conversation's thread, so anything on screen is passed to the main one."""
         command = commands.spot(text)
         if command is None:
-            return None
+            return instant.answer(text)
         if command.do == "stop":
             self.session.stop()
         elif command.do == "panels":
@@ -237,8 +262,7 @@ class VectorApp(F.NSObject):
         self.panelItem.setState_(self.choices.now["panels"])
         menu.addItem_(A.NSMenuItem.separatorItem())
         self.brainItems = {}
-        for name, brain in self.brains.brains.items():
-            title = brain.label if brain.label.lower() == name else f"{name.capitalize()}: {brain.label}"
+        for name, title in {"auto": "Pick the best brain each time", **{n: f"Only {b.label}" for n, b in self.brains.brains.items()}}.items():
             entry = add(title, "pickBrain:")
             entry.setRepresentedObject_(name)
             self.brainItems[name] = entry
@@ -252,7 +276,7 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def markBrain(self) -> None:
         for name, entry in self.brainItems.items():
-            entry.setState_(A.NSControlStateValueOn if name == self.brains.active else A.NSControlStateValueOff)
+            entry.setState_(A.NSControlStateValueOn if name == self.brains.mode else A.NSControlStateValueOff)
         self.hud.hear("brain", self.brains.brain.label)
 
     def menuWillOpen_(self, _):
@@ -275,7 +299,7 @@ class VectorApp(F.NSObject):
         self.session.stop()
 
     def pickBrain_(self, sender):
-        self.session.use_brain(str(sender.representedObject()))
+        self.choose("brain", str(sender.representedObject()))
 
     def openSettings_(self, _):
         A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "settings.toml")))

@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const bridge = window.webkit?.messageHandlers?.vector, body = document.body;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let choices = {panels: true, name: '', use_name: true, sounds: true, calm: false, corner: 'bottom_right', sample: false};
+let choices = {panels: true, name: '', use_name: true, sounds: true, calm: false, brain: 'auto', corner: 'bottom_right', sample: false};
 let alerts = {groups: [
     {id: 'family', name: 'Family', people: [], apps: 'any', do: {any: 'read'}},
     {id: 'friends', name: 'Close friends', people: [], apps: 'any', do: {any: 'name'}},
@@ -15,7 +15,7 @@ let alerts = {groups: [
     {id: 'reminders', name: 'Reminders', fixed: true, do: {any: 'read'}},
     {id: 'others', name: 'Everyone else', fixed: true, do: {any: 'card'}}],
   situations: [{id: 'any', name: 'Any time'}]};
-const live = {state: 'loading', brain: 'Qwen4', mode: null, keys: true, mic: true, claude_on: false, mac: null, turn: null, talks: []};
+const live = {state: 'loading', brain: 'Qwen4', mode: null, keys: true, mic: true, claude: null, mac: null, turn: null, talks: []};
 const sample = () => !bridge || choices.sample;
 const data = k => live[k] ?? (sample() ? SAMPLE[k] : null);
 if (!bridge) for (const g of alerts.groups) if (g.people) g.people = [...SAMPLE.people[g.id]];
@@ -50,7 +50,7 @@ const PANELS = {
     const t = minute(), next = d.find(e => mins(e.at) > t); if (!next) return '<p class="soft">Nothing left today.</p>';
     return `<div class="next"><div class="hero">${span(mins(next.at) - t)}</div><strong>${esc(next.what)}</strong><span class="soft">${pretty(mins(next.at))}${next.to ? ` to ${pretty(mins(next.to))}` : ''}</span></div>` + d.filter(e => e !== next && mins(e.at) > t).map(e => row(e.what, pretty(mins(e.at)))).join(''); }},
   school: {title: 'School', big: true, empty: 'Grades, due dates and what-if grades show up here once StudentVUE and Schoology are connected.', body: d => arcs(d) + `<div class="few">${d.classes.slice(0, 4).map(c => `<span>${esc(c.name)}</span><span class="${c.slipping ? 'warn' : ''}">${c.grade.toFixed(1)}</span>`).join('')}</div>` + d.due.map(e => `<div>${row(e.what, e.when, e.soon ? 'warn' : 'soft')}${bar(e.done).replace('"bar"', '"bar due"')}</div>`).join('')},
-  job: {title: 'What Vector’s doing', big: true, empty: 'Ask something and each step shows up here as it happens.', body: d => `<div><div style="font-size:19px;line-height:1.25">${esc(d.title)}</div><div class="soft">${esc(d.brain)}</div></div>${steps(d.steps)}` + (data('claude') == null ? '' : `<div>${row('Claude limit', `${data('claude')}% left`, '')}${bar(data('claude'), 10)}</div><span class="soft note" style="font-size:14px">At 10%, Qwen4 takes over and Vector tells you.</span>`)},
+  job: {title: 'What Vector’s doing', big: true, empty: 'Ask something and each step shows up here as it happens.', body: d => { const c = data('claude'); return `<div><div style="font-size:19px;line-height:1.25">${esc(d.title)}</div><div class="soft">${esc(d.brain)}</div></div>${steps(d.steps)}` + (c?.left == null ? '' : `<div>${row(`Claude limit, ${c.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${c.left}% left`, '')}${bar(c.left, 10)}</div>`); }},
   talks: {title: 'Conversation', empty: 'What you say, and what Vector says back, shows up here.', body: d => d.slice(-3).map(t => `<div><div class="soft">${esc(t.you)}</div><div>${esc(t.say)}</div></div>`).join('')},
   messages: {title: 'Messages', empty: 'Texts and Gmail show up here once they’re connected.', body: d => d.map(m => `<div class="row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(m.who)}</b> ${esc(m.text)}</span><span class="soft">${esc(m.at)}</span></div>`).join('')},
   mac: {title: 'This Mac', empty: 'Checking…', body: d => `<div class="dials">${dial(d.memory, 'Memory', d.memory > 90)}${dial(d.cpu, 'CPU')}${dial(d.gpu, 'GPU')}${d.battery == null ? '' : dial(d.battery, 'Battery', d.battery < 15)}</div>`},
@@ -163,7 +163,7 @@ function rest() { if (live.state === 'idle' && !overlay() && (!live.note || /^(R
 function top() {
   const t = clock(); $('#clock').textContent = t.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); $('#date').textContent = t.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
   const dot = (label, cls = '') => `<span class="${cls}">${label}</span>`;
-  $('#status').innerHTML = (sample() ? dot('Sample day', 'warn') : '') + dot(live.state === 'loading' && bridge ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, live.state === 'loading' && bridge ? 'off' : '') + dot(!bridge || live.claude_on ? 'Claude ready' : 'Claude not connected', !bridge || live.claude_on ? '' : 'off');
+  $('#status').innerHTML = (sample() ? dot('Sample day', 'warn') : '') + dot(live.state === 'loading' && bridge ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, live.state === 'loading' && bridge ? 'off' : '') + dot(!bridge ? 'Claude ready' : !live.claude?.on ? 'Claude not signed in' : live.claude.resting ? `Claude resting until ${esc(live.claude.until)}` : 'Claude ready', !bridge || live.claude?.on && !live.claude.resting ? '' : 'off');
   clockface();
 }
 
@@ -172,9 +172,9 @@ const aside = (title, text, extra = '') => `<div class="aside"><div class="coreb
 const RUNGS = ['Qwen4', 'Opus 5.6, medium', 'Opus 5.6, high', 'Opus 5.6, max'];
 const NODES = {you: [80, 200, 'You ask', 'Talk key or sphere'], ears: [235, 200, 'It hears you', 'On this Mac'], pick: [400, 200, 'Picks a brain', 'A step up, always'], qwen: [600, 74, 'Qwen4', 'Really easy things'], claude: [600, 318, 'Claude', 'Everything else'], safe: [785, 200, 'Safety check', 'Risky? Asks you'], hands: [940, 200, 'Does it', 'Apps, web, plug-ins'], out: [1100, 200, 'Tells you', 'Voice and panels'], inbox: [80, 430, 'A text comes in', 'Or Gmail, a reminder'], list: [400, 430, 'Your alert list', 'Who matters']};
 const EDGES = {'you-ears': 'M108 200H207', 'ears-pick': 'M263 200H372', 'pick-qwen': 'M428 200C505 200 495 74 572 74', 'pick-claude': 'M428 200C505 200 495 318 572 318', 'qwen-safe': 'M628 74C705 74 690 200 757 200', 'claude-safe': 'M628 318C705 318 690 200 757 200', 'safe-hands': 'M813 200H912', 'hands-out': 'M968 200H1072', 'qwen-out': 'M628 74H1060Q1100 74 1100 114V172', 'claude-out': 'M628 318H1130Q1172 318 1172 276V242Q1172 200 1128 200', 'inbox-list': 'M108 430H372', 'list-out': 'M428 430H1150Q1192 430 1192 388V242Q1192 200 1128 200'};
-const WORKS = ['you', 'ears', 'qwen', 'out'];
+const WORKS = ['you', 'ears', 'pick', 'qwen', 'claude', 'out'];
 const TRIES = [
-  {ask: 'What’s 15% of 80?', path: 'you ears pick qwen out', need: 0, pick: 0, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'That’s really easy, so it stays here.', 'Qwen4 works it out.', '“Twelve.”']},
+  {ask: 'What’s the capital of Peru?', path: 'you ears pick qwen out', need: 0, pick: 0, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'That’s really easy, so it stays here.', 'Qwen4 knows this one.', '“Lima.”']},
   {ask: 'Explain this chem problem', path: 'you ears pick claude out', need: 0, pick: 1, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'It’s a bit harder, so it goes to Claude.', 'Opus 5.6 on medium works through it.', 'Vector explains it out loud and shows the steps.']},
   {ask: 'Make a chapter 9 study guide', path: 'you ears pick claude safe hands out', need: 1, pick: 2, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'Medium would do, so Vector picks high.', 'Claude reads your notes and writes the guide. Vector talks you through it.', 'Making a new doc is safe, so there’s no need to ask.', 'It saves the guide to your Google Docs.', '“Your study guide is ready.”']},
   {ask: 'Email my teacher about the lab', path: 'you ears pick claude safe hands out', need: 0, pick: 1, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'Writing to a teacher matters, so it goes to Claude.', 'Claude drafts the email.', 'Sending is risky, so Vector reads it to you and waits for a yes.', 'You say yes, and it sends from your Gmail.', '“Sent to Ms. Rivera.”']},
@@ -185,7 +185,7 @@ const DO = {read: 'Read it out loud', name: 'Say who it’s from', card: 'Show a
 const pickOne = (id, options, now, extra = '') => `<select id="${id}" ${extra}>${Object.entries(options).map(([k, v]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 const toggle = (key, label) => `<button class="switch" role="switch" data-toggle="${key}" aria-checked="${!!choices[key]}" aria-label="${label}"></button>`;
 
-const CONNECTIONS = [['Qwen4', 'Easy questions, on this Mac', ''], ['Claude', 'Everything else', 'Next'], ['Mac control', 'Apps, Finder, screenshots', 'Phase 2'], ['StudentVUE and Schoology', 'Grades and assignments', 'Phase 3'], ['Google Docs, Drive and Gmail', 'Finished work and email', 'Phase 4'], ['Messages, WhatsApp and Instagram', 'Read on this Mac only', 'Phase 4'], ['Spotify, YouTube and GitHub', 'Music, videos and code', 'Phase 4']];
+const CONNECTIONS = [['Qwen4', 'Easy questions, on this Mac', ''], ['Claude', 'Everything else, picked a step above what it needs', ''], ['Mac control', 'Apps, Finder, screenshots', 'Phase 2'], ['StudentVUE and Schoology', 'Grades and assignments', 'Phase 3'], ['Google Docs, Drive and Gmail', 'Finished work and email', 'Phase 4'], ['Messages, WhatsApp and Instagram', 'Read on this Mac only', 'Phase 4'], ['Spotify, YouTube and GitHub', 'Music, videos and code', 'Phase 4']];
 const SAFETY = [['Never, even if you ask', 'Passwords and banking. Deleting for good. Submitting schoolwork.'], ['Asks you first', 'Sending, deleting, buying and changing accounts.'], ['Claude never sees', 'Your texts, passwords, or any app you block.'], ['Stops everything', bridge ? 'Control Escape, the Stop button, or saying “stop”.' : 'The Stop button, or saying “stop”.']];
 
 const SCREENS = {
@@ -216,8 +216,9 @@ const SCREENS = {
       line('Orb', 'It’s always there. Choose its corner.', pickOne('corner', {bottom_right: 'Bottom right', bottom_left: 'Bottom left', top_right: 'Top right', top_left: 'Top left'}, choices.corner, 'data-choice="corner" aria-label="Orb corner"')) +
       line('Calmer motion', 'Turns off the depth effect, the text effect and the moving edges.', toggle('calm', 'Calmer motion')) +
       (bridge ? line('Sample data', 'Fills every panel with a made-up school day, so you can see the finished look.', toggle('sample', 'Sample data')) : ''), 'big c7')}
+      ${plain('Which brain', line('Who answers', 'Vector picks for each question: Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + (live.claude?.left == null ? '' : `<div>${row(`Claude limit, ${live.claude.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${live.claude.left}% left`, '')}${bar(live.claude.left, 10)}<p class="soft" style="font-size:14px;margin-top:8px">Resets ${esc(live.claude.until)}. Below 10%, Qwen4 takes over and Vector tells you.</p></div>`), 'c12')}
       ${plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), 'big c5')}
-      ${plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a === 'Claude' && live.claude_on ? 'Ready' : 'Working now')}</span></div>`).join(''), 'c7')}
+      ${plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a === 'Claude' && bridge && !live.claude?.on ? '<button data-tell="sign_in">Sign in</button>' : 'Working now')}</span></div>`).join(''), 'c7')}
       ${plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), 'c5')}
       ${bridge ? plain('Keys', line('Talk key', live.keys ? 'Hold Right Option anywhere on your Mac.' : 'macOS hasn’t allowed it yet. Turn on Vector under Input Monitoring.', live.keys ? '<span class="soft">On</span>' : '<button data-tell="open_keys">Open that setting</button>') + line('Stop everything', 'Press Control Escape at any time.', '<span class="soft">Control Escape</span>'), 'c12') : ''}</div></div>`; },
 };
@@ -307,7 +308,10 @@ const HEAR = {
     top(); if (name === 'idle' && was === 'loading') begin();
   },
   level(v) { holo.voice = v; },
-  heard(text) { if (live.turn) { live.turn.title = text; live.turn.brain = `${live.brain}, on this Mac`; step(`${live.brain} is answering`); } live.talks = [...live.talks, {you: text, say: ''}].slice(-12); speak('', text); if (bridge) { layout(); focus(about(text)); } },
+  heard(text) { if (live.turn) { live.turn.title = text; } live.talks = [...live.talks, {you: text, say: ''}].slice(-12); speak('', text); if (bridge) { layout(); focus(about(text)); } },
+  pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
+  step(text) { step(text); },
+  claude(c) { live.claude = c; top(); fill('job'); if (screen === 'controls') redraw('controls'); },
   voice(secs) { live.secs = secs; },
   progress(part) { ready[part] = true; hints(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },
   caption(text) { if (bridge && text === 'Working it out') step('Working it out'); live.note = text; text === 'Ready' ? rest() : speak(text, undefined, live.secs); live.secs = 0; },

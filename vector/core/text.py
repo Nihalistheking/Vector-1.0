@@ -75,6 +75,10 @@ def without_working(pieces, started=lambda: None):
         yield text
 
 
+def strip_working(text: str) -> str:
+    return re.sub(r"<work>.*?(</work>|$)", "", text, flags=re.S).strip()
+
+
 def speakable(text: str) -> str:
     """Removes formatting that would sound odd out loud."""
     text = re.sub(r"```.*?(```|$)", " ", text, flags=re.S)

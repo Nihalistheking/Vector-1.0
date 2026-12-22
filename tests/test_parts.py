@@ -59,7 +59,7 @@ def test_speakable():
 
 def test_settings_and_registry():
     s = config.load()
-    assert s["brain"]["active"] in s["brains"]
+    assert s["brain"]["active"] in ("auto", *s["brains"])
     for kind in ("ears", "voice", "screen"):
         assert s[kind]["engine"] in ENGINES[kind]
     with pytest.raises(ValueError, match="Unknown voice engine"):
@@ -106,7 +106,7 @@ class FakeBrain(Brain):
         self.running = 1
 
     def stop(self): self.running = 0
-    def reply(self, messages, cancel): yield "ok"
+    def reply(self, messages, cancel, effort=None): yield "ok"
 
 
 def test_a_loaded_brain_is_not_counted_twice():
@@ -146,7 +146,8 @@ def test_broken_brain_brings_the_old_one_back():
     with pytest.raises(BrainError):
         b.switch("big")
     assert b.active == "small" and b.brains["small"].running
-    with pytest.raises(BrainError, match="isn't connected yet"):
+    b.brains["claude"].signed_in = False
+    with pytest.raises(BrainError, match="isn't signed in"):
         b.switch("claude")
 
 

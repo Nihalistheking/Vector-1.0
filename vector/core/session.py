@@ -14,7 +14,7 @@ from ..brain.base import BrainError
 from ..ears.base import SAMPLE_RATE
 from ..voice.base import SAMPLE_RATE as VOICE_RATE
 from .bus import Bus
-from .text import Sentences, speakable, without_working
+from .text import Sentences, speakable, strip_working, without_working
 
 log = logging.getLogger("vector.session")
 
@@ -29,7 +29,13 @@ Everything you write is read aloud, so:
 
 You run on this Mac. You remember everything said earlier in this conversation, so use it freely when asked.
 
-In this version you can only talk. You can't yet open apps, play music, see the screen, browse the web, read email or calendars, check grades, set reminders or write to files. If asked for one of those, say briefly that you can't do it yet. Never claim you did something on the computer. If you are unsure of a fact, say so."""
+Never claim you did something on the computer when you didn't. If you are unsure of a fact, say so."""
+
+CANT = "open apps, play music, see the screen, read email or calendars, check grades, set reminders or write to files"
+HERE = f"Right now you can only talk. You can't {CANT}, or browse the web. If asked for one of those, say briefly that you can't do it yet."
+CLOUD = f"""You can look things up on the web. Do that whenever something may have changed or you aren't sure, and say a few words first, such as "Let me check."
+
+You can't yet {CANT}. If asked for one of those, say briefly that you can't do it yet."""
 
 # Only for brains that can't think privately first. Without it, small models get easy maths wrong.
 WORK_IT_OUT = """If a question involves any maths, science calculation or logic, always work it out first in brief notes inside <work> and </work>, even if it looks easy: name the rule or formula, then do each step. The user never hears the notes. After </work>, give only the spoken answer, in words. For example:
@@ -46,6 +52,7 @@ class Turn:
         self.has_words = False  # something is on its way to the speakers
         self.cancel = Event()
         self.marks: dict[str, float] = {}
+        self.private = False  # True if it touched something that must never leave this Mac, such as a text
 
     def mark(self, name: str) -> None:
         self.marks.setdefault(name, time.monotonic())
@@ -60,6 +67,8 @@ class Session:
         self.remember = int(settings["brain"].get("remember_turns", 12))
         self.call_you = str(settings["brain"].get("call_you", "")).strip()
         self.history: list[dict] = []
+        for brain in getattr(brains, "brains", {}).values():
+            brain.report = lambda step: self.bus.send("step", step)
         self.before = None  # given what you said, may answer it at once with no brain (see core/commands.py)
         self.state = LOADING
         self.last_turn: Turn | None = None
@@ -162,19 +171,21 @@ class Session:
     def _prepare(self) -> None:
         # The date is the same all day, so this much can be read ahead of time.
         self.brains.brain.prepare(self._warm_up())
+        if self.brains.cloud:
+            self.brains.greet_cloud(self._messages("Hello", self.brains.cloud))
 
     def _warm_up(self) -> list[dict]:
-        return [self._instructions(), *self.history, {"role": "user", "content": "Hello"}]
+        return self._messages("Hello", self.brains.brain)
 
     def _switch(self, name: str) -> None:
         self._interrupt()
         self._set(LOADING)
-        self.bus.send("caption", f"Switching to {self.brains.brains[name].label}")
+        self.bus.send("caption", "One moment" if name == "auto" else f"Switching to {self.brains.brains[name].label}")
         brain = self.brains.switch(name)
         self._prepare()
         self.bus.send("brain", name)
         self._set(IDLE)
-        self.bus.send("caption", f"Now using {brain.label}")
+        self.bus.send("caption", "I'll pick the best brain each time" if name == "auto" else f"Now using {brain.label}")
 
     def _interrupt(self) -> None:
         with self._lock:
@@ -312,12 +323,29 @@ class Session:
             if turn.cancel.is_set():
                 return
             sentences = Sentences(quick_start=True)
-            messages = self._messages(text)
+            asked = f"[{datetime.now():%-I:%M %p}] {text}"
 
-            def pieces():
-                for piece in [at_once] if at_once else self.brains.brain.reply(messages, turn.cancel):
+            def ask(pick):
+                self.bus.send("pick", {"label": pick.label, "why": pick.why, "here": not pick.brain.cloud})
+                if pick.notice:
+                    say(pick.notice)
+                for piece in pick.brain.reply(self._messages(asked, pick.brain), turn.cancel, pick.effort):
                     whole.append(piece)
                     yield piece
+
+            def pieces():
+                if at_once:
+                    self.bus.send("pick", {"label": "Vector itself", "why": "No AI needed.", "here": True})
+                    whole.append(at_once)
+                    yield at_once
+                    return
+                pick = self.brains.pick(text)
+                try:
+                    yield from ask(pick)
+                except BrainError as e:
+                    if whole or turn.cancel.is_set() or not pick.brain.cloud or not self.brains.auto:
+                        raise
+                    yield from ask(self.brains.instead(str(e)))  # Claude couldn't, so the local brain steps in
 
             for piece in without_working(pieces(), started=work_started):
                 turn.mark("first_word")
@@ -342,7 +370,7 @@ class Session:
             speaker.join()
             if text and said and not problem:
                 cut_off = turn.cancel.is_set()
-                self._remember(messages[-1]["content"], " ".join(said) if cut_off else "".join(whole).strip(), cut_off)
+                self._remember(asked, " ".join(said) if cut_off else "".join(whole).strip(), cut_off, turn.private)
             self._finish(turn)
 
     def _speak(self, turn: Turn, lines: Queue, said: list[str] | None) -> None:
@@ -375,20 +403,24 @@ class Session:
         if not turn.cancel.is_set():
             self.player.wait()
 
-    def _messages(self, text: str) -> list[dict]:
-        # Old messages must stay word for word the same, or the brain has to read them all again.
-        return [self._instructions(), *self.history,
-                {"role": "user", "content": f"[{datetime.now():%-I:%M %p}] {text}"}]
+    def _messages(self, asked: str, brain) -> list[dict]:
+        """Everything a brain needs to answer. A brain that isn't on this Mac never sees anything private."""
+        if brain.cloud:
+            history = [{"role": m["role"], "content": "[Private, so not shown to you.]" if m.get("private") else strip_working(m["content"])}
+                       for m in self.history]
+        else:  # old messages must stay word for word the same, or the local brain has to read them all again
+            history = [{"role": m["role"], "content": m["content"]} for m in self.history]
+        return [self._instructions(brain), *history, {"role": "user", "content": asked}]
 
-    def _instructions(self) -> dict:
+    def _instructions(self, brain) -> dict:
         today = datetime.now().strftime("%A, %B %-d, %Y")
         name = (f"Now and then, call the user {self.call_you}." if self.call_you else
                 "Never call the user sir, madam or any other title.")
-        persona = f"{PERSONA}\n\n{WORK_IT_OUT}" if getattr(self.brains.brain, "shows_working", True) else PERSONA
-        return {"role": "system", "content": f"{persona}\n\n{name}\n\nToday is {today}. Each message starts with the time it was said; "
-                                             "use it only if asked about the time."}
+        parts = [PERSONA, CLOUD if brain.cloud else HERE, WORK_IT_OUT if brain.shows_working else "", name,
+                 f"Today is {today}. Each message starts with the time it was said; use it only if asked about the time."]
+        return {"role": "system", "content": "\n\n".join(filter(None, parts))}
 
-    def _remember(self, asked: str, answered: str, cut_off: bool) -> None:
-        self.history += [{"role": "user", "content": asked},
-                         {"role": "assistant", "content": answered + (" [The user interrupted here.]" if cut_off else "")}]
+    def _remember(self, asked: str, answered: str, cut_off: bool, private: bool = False) -> None:
+        self.history += [{"role": "user", "content": asked, "private": private},
+                         {"role": "assistant", "content": answered + (" [The user interrupted here.]" if cut_off else ""), "private": private}]
         self.history = self.history[-2 * self.remember:]

@@ -1,43 +1,100 @@
-"""Holds every brain in settings.toml, keeps one local model loaded, and swaps them safely."""
+"""Holds every brain in settings.toml, keeps one local model loaded, swaps them safely, and picks one for each question."""
 from __future__ import annotations
 
 import logging
-from threading import RLock
+from dataclasses import dataclass
+from threading import RLock, Thread
 
 from ..core.memory import free_memory_gb
 from ..core.registry import build
+from . import picker
 from .base import Brain, BrainError
 
 log = logging.getLogger("vector.brain")
+AUTO = "auto"
+
+
+@dataclass(frozen=True)
+class Pick:
+    brain: Brain
+    label: str
+    effort: str | None = None
+    why: str = ""
+    notice: str = ""  # something you should hear about, such as Claude running low
 
 
 class Switchboard:
     def __init__(self, settings: dict, free_gb=free_memory_gb) -> None:
         self.brains: dict[str, Brain] = {name: build("brain", s) for name, s in settings["brains"].items()}
-        self.active = settings["brain"]["active"]
+        wanted = settings["brain"]["active"]
+        self.auto = wanted == AUTO
+        self.active = next(n for n, b in self.brains.items() if not b.cloud) if self.auto else wanted
+        self.cloud: Brain | None = next((b for b in self.brains.values() if b.cloud), None)
         self._free_gb = free_gb
         self._lock = RLock()
         self._using_gb = 0.0  # what the loaded brain really took, measured
+        self._told: str | None = None
 
     @property
     def brain(self) -> Brain:
         return self.brains[self.active]
 
+    @property
+    def mode(self) -> str:
+        return AUTO if self.auto else self.active
+
     def start(self) -> None:
         with self._lock:
             self._load(self.brain)
+
+    def greet_cloud(self, messages: list[dict]) -> None:
+        """Opens a conversation with Claude ahead of time, without holding anything up."""
+        def go() -> None:
+            try:
+                self.cloud.prepare(messages)
+            except Exception:
+                log.exception("Claude isn't ready")
+        if self.cloud and self.auto:
+            Thread(target=go, name="greet", daemon=True).start()
 
     def _load(self, brain: Brain) -> None:
         before = self._free_gb()
         brain.start()
         self._using_gb = max(0.0, before - self._free_gb())
 
+    # Which brain answers this one?
+    def pick(self, text: str) -> Pick:
+        if not self.auto or self.cloud is None:
+            return Pick(self.brain, self.brain.label)
+        need = picker.need(text)
+        if need == picker.EASY:
+            return Pick(self.brain, self.brain.label, why="Really easy, so it stays on this Mac.")
+        if reason := self.cloud.unavailable_reason():
+            return self.instead(reason)
+        self._told = None
+        effort = picker.EFFORT[need]
+        return Pick(self.cloud, f"{self.cloud.label}, {effort}", effort, {
+            picker.SOME: "A simple question, so medium is plenty.", picker.MORE: "Medium would do, so it gets high.",
+            picker.MOST: "A big one, so it gets everything."}[need])
+
+    def instead(self, reason: str) -> Pick:
+        """The local brain stands in for Claude, and says why the first time."""
+        notice = "" if reason == self._told else f"{reason} I'll use {self.brain.label.split()[0]} for now."
+        self._told = reason
+        return Pick(self.brain, self.brain.label, why=reason, notice=notice)
+
     def switch(self, name: str) -> Brain:
         """Swap brains. If the new one can't run, the old one stays or comes back."""
         with self._lock:
+            if name == AUTO:
+                if self.brain.cloud:
+                    self.switch(next(n for n, b in self.brains.items() if not b.cloud))
+                self.auto = True
+                return self.brain
             new, old, old_name = self.brains[name], self.brain, self.active
             if name == old_name:
                 new.start()
+                self.auto = False
                 return new
             if reason := new.unavailable_reason():
                 raise BrainError(reason)
@@ -52,7 +109,7 @@ class Switchboard:
             except BrainError:
                 self._load(old)
                 raise
-            self.active = name
+            self.active, self.auto = name, False
             log.info("Switched from %s to %s", old.label, new.label)
             return new
 
