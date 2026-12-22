@@ -55,7 +55,7 @@ def may_control(bundle: str, ask: bool = False) -> bool:
         _EVENTS.AEDisposeDesc(ctypes.byref(target))
 
 
-def _can_read_protected_files() -> bool:
+def can_read_protected_files() -> bool:
     try:
         with open(Path.home() / "Library/Messages/chat.db", "rb") as f:
             return bool(f.read(1))
@@ -98,8 +98,8 @@ ALL = [
                lambda _: AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True}), "Accessibility"),
     Permission("keys", "Input Monitoring", "To notice the talk key in any app.", Q.CGPreflightListenEventAccess,
                lambda _: Q.CGRequestListenEventAccess(), "ListenEvent"),
-    Permission("files", "Full Disk Access", "To read your texts for alerts. They stay on this Mac.", _can_read_protected_files,
-               lambda _: _can_read_protected_files(), "AllFiles"),
+    Permission("files", "Full Disk Access", "To read your texts for alerts. They stay on this Mac.", can_read_protected_files,
+               lambda _: can_read_protected_files(), "AllFiles"),
     Permission("screen", "Screen Recording", "To see your screen when you ask about it.", Q.CGPreflightScreenCaptureAccess,
                lambda _: Q.CGRequestScreenCaptureAccess(), "ScreenCapture"),
 ]

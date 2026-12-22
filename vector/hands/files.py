@@ -61,6 +61,8 @@ def read(path: str, most: int = 40_000) -> str:
             raise Trouble("That PDF is only pictures, so I can't read its words yet.")
     elif kind in OFFICE:
         text = subprocess.run(["/usr/bin/textutil", "-convert", "txt", "-stdout", str(p)], capture_output=True, text=True, timeout=30).stdout
+    elif kind in (".pptx", ".ipynb"):
+        text = _slides(p) if kind == ".pptx" else _notebook(p)
     elif kind in TEXT or p.stat().st_size < 200_000:
         raw = p.read_bytes()[:most * 4]
         if b"\0" in raw[:4000]:
@@ -69,6 +71,26 @@ def read(path: str, most: int = 40_000) -> str:
     else:
         raise Trouble("That isn't a file I can read as words.")
     return text[:most] + (f"\n…(cut off here; the file has {len(text):,} characters)" if len(text) > most else "")
+
+
+def _slides(p: Path) -> str:
+    """The words on each slide, in order."""
+    import html
+    import re
+    import zipfile
+    out = []
+    with zipfile.ZipFile(p) as z:
+        names = [n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+        for n, name in enumerate(sorted(names, key=lambda s: int(re.search(r"\d+", s)[0])), 1):
+            if z.getinfo(name).file_size < 5_000_000:
+                words = [html.unescape("".join(re.findall(r"<a:t>([^<]*)</a:t>", para))) for para in re.findall(r"<a:p>.*?</a:p>|<a:p [^>]*>.*?</a:p>", z.read(name).decode("utf-8", "replace"), re.S)]
+                out.append(f"Slide {n}:\n" + "\n".join(w for w in words if w.strip()))
+    return "\n\n".join(out)
+
+
+def _notebook(p: Path) -> str:
+    import json
+    return "\n\n".join("".join(c.get("source", [])) for c in json.loads(p.read_text(errors="replace")).get("cells", []))
 
 
 def show(path: str) -> str:

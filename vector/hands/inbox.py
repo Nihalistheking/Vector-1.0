@@ -52,6 +52,32 @@ class Messages:
             self._last = top
         return [x for x in (self._entry(*r[1:]) for r in rows) if x["text"]]
 
+    def stretches(self, days: int, size: int = 90):
+        """Your texts with each person or group, in stretches of about ninety: (who, group, lines, when the last one was)."""
+        since = (datetime.now().timestamp() - days * 86400 - APPLE_EPOCH) * 1e9
+        try:
+            with _open(self.path) as db:
+                rows = db.execute("select c.ROWID, c.display_name, c.chat_identifier, m.text, m.attributedBody, m.date, m.is_from_me, h.id from message m join chat_message_join j on j.message_id = m.ROWID join chat c on c.ROWID = j.chat_id "
+                                  "left join handle h on h.ROWID = m.handle_id where m.item_type = 0 and m.date > ? order by c.ROWID, m.date", (since,)).fetchall()
+        except (sqlite3.Error, OSError):
+            return
+        chats: dict[int, list] = {}
+        for r in rows:
+            chats.setdefault(r[0], []).append(r)
+        for lines in chats.values():
+            if sum(1 for r in lines if r[6]) < 5:
+                continue  # you never really wrote back, so it's a delivery, a code or an advert
+            named, group = self.name_for(lines[0][2] or "") or "Someone", lines[0][1] or ""
+            for i in range(0, len(lines), size):
+                part, out = lines[i:i + size], []
+                if len(part) < size and i + size > len(lines) and len(part) < 12 and i:
+                    continue  # wait until there's more
+                for _, _, _, text, styled, _, me, handle in part:
+                    words = (text or unpack(styled)).replace("\ufffc", "").strip()
+                    if words:
+                        out.append(f"{'Me' if me else self.name_for(handle or '') or named}: {words[:400]}")
+                yield named, group, out, datetime.fromtimestamp(part[-1][5] / 1e9 + APPLE_EPOCH)
+
     def recent(self, most: int = 3) -> list[dict]:
         with _open(self.path) as db:
             rows = db.execute("select m.text, m.attributedBody, m.date, h.id, (select c.display_name from chat c join chat_message_join j on j.chat_id = c.ROWID where j.message_id = m.ROWID limit 1) "

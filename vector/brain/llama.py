@@ -237,7 +237,18 @@ class LlamaBrain(Brain):
         for _ in self._ask(server, messages, Event(), 1):
             pass
 
-    def reply(self, messages: list[dict], cancel: Event, effort: str | None = None, max_tokens: int = 1024) -> Iterator[str]:
+    def fill_in(self, messages: list[dict], shape: dict, cancel: Event, max_tokens: int = 1400) -> dict | None:
+        """An answer in a fixed shape (JSON Schema), or None if it was stopped or didn't come out right."""
+        answer = "".join(self.reply(messages, cancel, max_tokens=max_tokens, more={"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": shape}}, "temperature": .1}))
+        if cancel.is_set():
+            return None
+        try:
+            found = json.loads(answer)
+        except ValueError:
+            return None
+        return found if isinstance(found, dict) else None
+
+    def reply(self, messages: list[dict], cancel: Event, effort: str | None = None, max_tokens: int = 1024, more: dict | None = None) -> Iterator[str]:
         self.start()
         with self._lock:
             server = self._server
@@ -245,14 +256,14 @@ class LlamaBrain(Brain):
                 raise BrainError(f"{self.label} was closed.")
             server.users += 1
         try:
-            yield from self._ask(server, messages, cancel, max_tokens)
+            yield from self._ask(server, messages, cancel, max_tokens, more)
         finally:
             with self._lock:
                 server.users -= 1
 
-    def _ask(self, server: _Server, messages: list[dict], cancel: Event, max_tokens: int) -> Iterator[str]:
+    def _ask(self, server: _Server, messages: list[dict], cancel: Event, max_tokens: int, more: dict | None = None) -> Iterator[str]:
         body = json.dumps({"messages": messages, "stream": True, "max_tokens": max_tokens,
-                           "temperature": self.settings.get("temperature", 0.3), "top_p": 0.9, "top_k": 20})
+                           "temperature": self.settings.get("temperature", 0.3), "top_p": 0.9, "top_k": 20, **(more or {})})
         conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=120)
         done = Event()
         try:

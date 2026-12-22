@@ -131,6 +131,11 @@ def front() -> dict:
     return {"app": str(app.localizedName() or ""), "pid": app.processIdentifier(), "bundle": str(app.bundleIdentifier() or "")} if app else {"app": "", "pid": 0, "bundle": ""}
 
 
+def plugged_in() -> bool:
+    out = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=10).stdout
+    return "AC Power" in out
+
+
 # Volume and looks
 def volume(change: str | int) -> str:
     """A number from 0 to 100, or up, down, mute or unmute."""

@@ -1,0 +1,165 @@
+"""Everything there is to read about you, one piece at a time: your files, calendar, texts and past talks with Vector."""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import subprocess
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from ..hands import files, safety
+
+log = logging.getLogger("vector.mind")
+PAGE = 6_500  # characters the local brain reads at once
+READS = {".pdf", ".docx", ".doc", ".pages", ".rtf", ".odt", ".txt", ".md", ".pptx", ".ipynb"}
+SKIP = {"library", "applications", "node_modules", "venv", ".venv", "env", "build", "dist", "target", "out", "bin", "obj", "pods", "deriveddata", "__pycache__", "vendor", "site-packages", "third_party", "public", "movies", "music", "pictures", "tools", "models"}
+PROJECT = {".git", "package.json", "pyproject.toml", "build.gradle", "settings.gradle", "Cargo.toml", "Podfile", "CMakeLists.txt", "requirements.txt"}
+BORING = re.compile(r"^(?:license|licence|copying|changelog|changes|authors|contributing|third.?party|notice|eula|release.?notes|install|requirements|robots|untitled)\b", re.I)
+
+
+@dataclass
+class Piece:
+    id: str
+    stamp: float                 # when it last changed, so it's only read again if it does
+    what: str                    # what to tell the brain it is
+    text: Callable[[], str]
+    source: str = "mac"
+    file: str = ""
+    title: str = ""
+
+    @property
+    def day(self) -> str:
+        return datetime.fromtimestamp(self.stamp).date().isoformat()
+
+
+def squeeze(text: str, most: int = PAGE) -> str:
+    """The start, a bit of the middle and the end of something long."""
+    text = re.sub(r"[ \t]+", " ", re.sub(r"\s*\n\s*(?:\n\s*)+", "\n\n", text)).strip()
+    if len(text) <= most:
+        return text
+    a, b = int(most * .66), int(most * .17)
+    mid = len(text) // 2
+    return f"{text[:a]}\n…\n{text[mid:mid + b]}\n…\n{text[-b:]}"
+
+
+class MacFiles:
+    """Documents you made or saved. Code is read one project at a time. Hidden files, system files and anything about passwords are never opened."""
+    def __init__(self, home: Path, everything: Callable[[], bool], leave: tuple[Path, ...] = (), also: Callable[[], list[Path]] = lambda: []) -> None:
+        self._home, self._everything, self._leave, self._also = home, everything, {p.resolve() for p in leave}, also
+
+    def places(self) -> list[Path]:
+        """Without Full Disk Access it stays in Documents, so macOS never stops you with a question in the middle of the night."""
+        if not self._everything():
+            return [self._home / "Documents"]
+        return [p for p in sorted(self._home.iterdir()) if p.is_dir() and not p.name.startswith(".") and p.name.lower() not in SKIP] + self._also()
+
+    def pieces(self) -> Iterator[Piece]:
+        for place in self.places():
+            yield from self._walk(place, 0)
+
+    def _walk(self, folder: Path, depth: int) -> Iterator[Piece]:
+        if depth > 9 or folder.resolve() in self._leave:
+            return
+        try:
+            inside = list(os.scandir(folder))
+        except OSError:
+            return
+        if depth and any(e.name in PROJECT for e in inside):
+            newest = max((e.stat(follow_symlinks=False).st_mtime for e in inside), default=0)
+            yield Piece(f"project:{folder}", newest, f"A code project in a folder called “{folder.name}”", lambda: self._project(folder), file=files.short(folder), title=folder.name)
+            return
+        for e in sorted(inside, key=lambda e: e.name.lower()):
+            if e.name.startswith((".", "~$")) or e.is_symlink():
+                continue
+            path = Path(e.path)
+            if e.is_dir(follow_symlinks=False) and path.suffix.lower() != ".pages":
+                if e.name.lower() not in SKIP and path.suffix.lower() not in (".app", ".photoslibrary", ".bundle", ".xcodeproj", ".key", ".numbers", ".lrdata"):
+                    yield from self._walk(path, depth + 1)
+            elif path.suffix.lower() in READS and not BORING.match(path.stem) and safety.file("read", path, home=self._home).what != safety.NEVER:
+                s = e.stat(follow_symlinks=False)
+                if 60 < s.st_size < 60_000_000 or path.suffix.lower() == ".pages":
+                    yield Piece(f"file:{path}", s.st_mtime, f"A {path.suffix[1:].upper()} file called “{path.stem}”, in the folder “{path.parent.name}”", lambda path=path: squeeze(files.read(str(path), 400_000)), file=files.short(path), title=path.stem)
+
+    @staticmethod
+    def _project(folder: Path) -> str:
+        readme = next((p for p in folder.iterdir() if p.name.lower().startswith("readme") and p.is_file()), None)
+        tree, kinds = [], defaultdict(int)
+        for root, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in sorted(dirs) if not d.startswith(".") and d.lower() not in SKIP]
+            for n in sorted(names):
+                if not n.startswith("."):
+                    kinds[Path(n).suffix] += 1
+                    if len(tree) < 70:
+                        tree.append(str((Path(root) / n).relative_to(folder)))
+            if sum(kinds.values()) > 4000:
+                break
+        done = ""
+        if (folder / ".git").exists():
+            done = subprocess.run(["/usr/bin/git", "-c", "core.fsmonitor=false", "-C", str(folder), "log", "--no-show-signature", "--format=%as %s", "-25"], capture_output=True, text=True, timeout=15).stdout
+        return squeeze(f"README:\n{readme.read_text(errors='replace')[:3500] if readme else 'none'}\n\nWhat was done, newest first:\n{done[:1500] or 'unknown'}\n\nFiles ({sum(kinds.values())}): {', '.join(tree)}")
+
+
+class YourCalendar:
+    """The past year and the next four months, one month at a time."""
+    def __init__(self, day, now: Callable[[], datetime] = datetime.now) -> None:
+        self._day, self._now = day, now
+
+    def pieces(self) -> Iterator[Piece]:
+        now = self._now()
+        months: dict[str, list[dict]] = defaultdict(list)
+        for x in self._day.between(now - timedelta(days=365), now + timedelta(days=120)):
+            months[f"{x['start']:%Y-%m}"].append(x)
+        for month, items in sorted(months.items(), reverse=True):
+            again = defaultdict(list)
+            for x in items:
+                again[x["what"]].append(x)
+            lines = []
+            for what, times in again.items():
+                first = times[0]
+                clock = "all day" if first["all_day"] else f"{first['start']:%-I:%M %p}"
+                days = ", ".join(f"{x['start']:%a %b %-d}" for x in times[:8]) + (f" and {len(times) - 8} more" if len(times) > 8 else "")
+                lines.append(f"{what}: {days}, {clock}" + (f", at {first['where'].splitlines()[0][:60]}" if first["where"] else ""))
+            text = "\n".join(lines)
+            yield Piece(f"calendar:{month}", float(abs(hash_text(text)) % 10**9), f"Their calendar for {datetime.strptime(month, '%Y-%m'):%B %Y}", lambda text=text: squeeze(text), source="calendar")
+
+
+class YourTexts:
+    """Texts with each person, a stretch at a time. Only for learning about people and plans, and only once you've allowed it."""
+    def __init__(self, inbox, days: int = 730) -> None:
+        self._inbox, self._days = inbox, days
+
+    def pieces(self) -> Iterator[Piece]:
+        for who, group, lines, last in self._inbox.stretches(self._days):
+            where = f"a group chat called “{group}”" if group else f"texts between them and {who}"
+            text = "\n".join(lines)
+            yield Piece(f"texts:{group or who}:{last:%Y-%m-%d %H%M}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is", lambda text=text: squeeze(text), source="texts")
+
+
+class YourTalks:
+    """What you and Vector said to each other each day."""
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+
+    def keep(self, you: str, vector: str) -> None:
+        """Adds one exchange to today's page, unless it holds something that's never saved."""
+        from .taste import never
+        if never(you) or never(vector) or len(you.split()) < 4:
+            return
+        self._folder.mkdir(parents=True, exist_ok=True)
+        page = self._folder / f"{datetime.now():%Y-%m-%d}.txt"
+        with open(os.open(page, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
+            f.write(f"Me: {you}\nVector: {vector[:600]}\n\n")
+
+    def pieces(self) -> Iterator[Piece]:
+        for page in sorted(self._folder.glob("*.txt"), reverse=True) if self._folder.is_dir() else []:
+            if page.stem != f"{datetime.now():%Y-%m-%d}":  # today isn't over yet
+                yield Piece(f"talk:{page.stem}", page.stat().st_mtime, f"What they talked about with their assistant, Vector, on {page.stem}. “Me” is them. Keep what it says about them, not what Vector explained", lambda page=page: squeeze(page.read_text()), source="said")
+
+
+def hash_text(text: str) -> int:
+    import zlib
+    return zlib.crc32(text.encode())

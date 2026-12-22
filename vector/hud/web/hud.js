@@ -305,7 +305,7 @@ function fillNote(n, d) {
 }
 
 function go(name) {
-  if (!nav[name]) return; screen = name; clearTimeout(run.timer); run.id = (run.id | 0) + 1; draw(name);
+  if (!nav[name]) return; screen = name; if (bridge) tell('showing', name); clearTimeout(run.timer); run.id = (run.id | 0) + 1; draw(name);
   all('.screen').forEach(s => s.hidden = s.dataset.name !== name); all('#nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === name)); scrollTo(0, 0);
   body.classList.toggle('inmind', name === 'mind'); holo.plain = name === 'mind'; if (name === 'mind') openMind(); else map?.stop();
   place(); if (name !== 'mind') reveal($(`[data-name=${name}]`), 90); if (name === 'home') { speak(live.note || '', live.note && live.talks.at(-1)?.you || ''); rest(); } else speak('', ''); if (name === 'workflow') setTimeout(() => screen === 'workflow' && run(2), still ? 0 : 900);

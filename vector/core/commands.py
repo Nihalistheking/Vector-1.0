@@ -7,7 +7,7 @@ from dataclasses import dataclass
 _EXTRAS = re.compile(r"\b(hey|ok|okay|vector|please|now|can you|could you|would you|will you|for me|just|thanks|thank you)\b")
 _ALL = r"(?:the |your |my |those |these |all |all the |all of the )?"
 _PANELS = _ALL + r"(?:panels?|overlay|hologram|hud)"
-_SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "school": "school|grades?|assignments?|homework",
+_SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "mind": "(?:second )?brain|mind|memory|memories|map|knowledge (?:graph|map)|timelines?", "school": "school|grades?|assignments?|homework",
             "workflow": "workflow|how you work", "alerts": "alerts?|alert list|notifications?",
             "controls": "controls?|settings|options"}
 
@@ -77,6 +77,10 @@ def _hands(said: str, text: str) -> Command | None:
     if m := re.fullmatch(r"remember(?: that)? (.{4,200})", said) or re.fullmatch(r"(?:make a note|note) that (.{4,200})", said):
         raw = re.sub(r"(?i)^.*?\b(?:remember(?: that)?|note that)\s+", "", text.strip()).rstrip(".!")
         return Command("remember", raw)
+    if m := re.fullmatch(r"prune (?:the |my )?(.{2,80}?)(?: branch| timeline| note)?", said):
+        return Command("prune", m[1])
+    if m := re.fullmatch(r"(?:bring back|restore|unprune) (?:the |my )?(.{2,80}?)(?: branch| timeline| note)?", said):
+        return Command("unprune", m[1])
     if m := re.fullmatch(r"forget(?: that| about)? (.{3,200})", said):
         return Command("forget", m[1])
     if re.search(r"\bevery\b", said):

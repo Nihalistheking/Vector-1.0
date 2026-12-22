@@ -45,6 +45,10 @@ class Day:
         self.items = sorted(found, key=lambda x: (x["start"], x["what"]))
         return self.items
 
+    def between(self, start: datetime, end: datetime) -> list[dict]:
+        """Events in any stretch of time, for the second brain."""
+        return sorted(self._events(start, end), key=lambda x: x["start"]) if self.allowed()[0] else []
+
     def _events(self, start: datetime, end: datetime) -> list[dict]:
         wanted = self.store.predicateForEventsWithStartDate_endDate_calendars_(_date(start), _date(end), None)
         out = []

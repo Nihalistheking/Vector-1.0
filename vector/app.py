@@ -33,7 +33,7 @@ from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
 from .ears.wake import Wake
-from .hands import keychain, mac, safety, school, texting
+from .hands import files, keychain, mac, safety, school, texting
 from .hands.approvals import Approvals
 from .hands.browser import Browser
 from .hands.day import Day, for_screen, in_words
@@ -41,6 +41,10 @@ from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_f
 from .hands.timers import Timers, remaining
 from .hands.toolbox import Hands
 from .hud import login
+from .mind.mind import Mind
+from .mind.reader import Reader
+from .mind.recall import recall
+from .mind.sources import MacFiles, YourCalendar, YourTalks, YourTexts
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
 from .voice.chimes import Chimes
@@ -101,6 +105,10 @@ class VectorApp(F.NSObject):
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
         self.courses, self.assignments, self.schoolBusy, self.schoolSays = None, None, False, {}
         self.session.facts.add(ABOUT_SCHOOL, "School", lambda: school.in_words(self.courses or [], self.assignments or [], datetime.now().date()))
+        self.mind, self.mindShown, self.mindBusy = Mind(config.DATA / "brain", self.mindChanged), False, False
+        self.talks = YourTalks(config.DATA / "brain" / ".talks")
+        self.session.learned_from = self.talks.keep
+        self.session.facts.add(re.compile(""), "From your second brain about the user", lambda asked: recall(self.mind, asked))
         self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
         self.notebook = Notebook(config.DATA / "memory.md")
         self.dropped: tuple[float, list[str]] = (0, [])
@@ -113,6 +121,9 @@ class VectorApp(F.NSObject):
         self.hud.hear("routines", self.routines.all)
         names = Names()
         self.inbox = Inbox([Messages(name_for=names), WhatsApp()], lambda x: AppHelper.callAfter(self.notify, x["who"], x["app"], x["text"]))
+        self.hands.mind = self.mind
+        self.reader = Reader(self.mind, config.DATA / "brain", [YourTalks(config.DATA / "brain" / ".talks"), YourCalendar(self.day), MacFiles(Path.home(), permissions.can_read_protected_files, (config.ROOT,)), YourTexts(self.inbox.sources[0])],
+                             self.askLocal, self.youAreAway, lambda state: AppHelper.callAfter(self.showReading, state), self.session.reread)
         self.session.approvals, self.session.notebook = self.approvals, self.notebook
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
@@ -137,6 +148,7 @@ class VectorApp(F.NSObject):
         every(15, lambda _: self.keepTime())
         Thread(target=self.watchTexts, name="texts", daemon=True).start()
         Thread(target=self.watchMail, name="mail", daemon=True).start()
+        Thread(target=self.startMind, name="mind", daemon=True).start()
         Thread(target=self.watchMusic, name="music", daemon=True).start()
         every(1800, lambda _: self.readSchool())
         self.readSchool()
@@ -450,6 +462,24 @@ class VectorApp(F.NSObject):
             A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "plugins")))
         elif what == "show_browser":
             Thread(target=self.hands.browser.show, daemon=True).start()
+        elif what == "showing":
+            self.mindShown = value == "mind"
+            if self.mindShown:
+                Thread(target=lambda: AppHelper.callAfter(self.showMind), daemon=True).start()
+        elif what == "mind_note" and (found := self.mind.details(str(value))):
+            self.hud.hear("mind_note", found)
+        elif what == "mind_search":
+            self.hud.hear("mind_hits", {"q": str(value)[:200], "ids": [n.name for n, s in self.mind.search(str(value)[:200], 30) if s > 1]})
+        elif what == "mind_open" and (note := self.mind.get(str(value))):
+            target = note.file if note.file and Path(note.file).expanduser().exists() else str(self.mind.shelf.path(note))
+            threadedOpen = lambda: self.bus.send("caption", self.hands.now("open_file", path=target))
+            Thread(target=threadedOpen, daemon=True).start()
+        elif what == "mind_prune":
+            self.mind.prune([str(v) for v in (value if isinstance(value, list) else [value])][:200])
+            self.showMind()
+        elif what == "mind_restore":
+            self.mind.restore([str(v) for v in (value if isinstance(value, list) else [value])][:200])
+            self.showMind()
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -492,6 +522,63 @@ class VectorApp(F.NSObject):
             found.append(result)
             show(False)
         show(True)
+
+    # Your second brain
+    @objc.python_method
+    def startMind(self) -> None:
+        """First what it already knows: what you asked it to remember. Then the big read, whenever you're away."""
+        if remembered := [f for f in self.notebook.facts() if f not in {x.text for x in self.mind.get("You").facts}]:
+            self.mind.learn([{"name": "You", "facts": remembered}])
+        self.mind.sweep(files.trash)
+        log.info("Your second brain has %d notes", len(self.mind))
+        Thread(target=self.watchNotes, name="notes", daemon=True).start()
+        self.reader.run(lambda: self.choices.now["big_read"])
+
+    @objc.python_method
+    def watchNotes(self) -> None:
+        """Picks up notes you change in the folder yourself, and empties the pruned pile after 30 days."""
+        day = datetime.now().date()
+        while True:
+            time.sleep(60)
+            if self.mind.reload():
+                self.mindChanged()
+            if datetime.now().date() != day:
+                day = datetime.now().date()
+                self.mind.sweep(files.trash)
+
+    @objc.python_method
+    def youAreAway(self) -> bool:
+        """Five minutes without touching the Mac, plugged in, and nobody talking to Vector."""
+        if self.session.state not in ("idle", "stopped") or not self.brains.brain.ready or self.brains.brain.cloud:
+            return False
+        if Q.CGEventSourceSecondsSinceLastEventType(Q.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF) < 300:
+            return False
+        return mac.plugged_in()
+
+    @objc.python_method
+    def askLocal(self, messages: list[dict], shape: dict, stop) -> dict | None:
+        """Qwen4 answers in a fixed shape. The Mac stays awake while it reads, but the screen can sleep."""
+        info = F.NSProcessInfo.processInfo()
+        awake = info.beginActivityWithOptions_reason_(F.NSActivityIdleSystemSleepDisabled, "Reading for your second brain")
+        try:
+            return self.brains.brain.fill_in(messages, shape, stop)
+        finally:
+            info.endActivity_(awake)
+
+    @objc.python_method
+    def showReading(self, state: dict) -> None:
+        left = state["left"]
+        self.hud.hear("mind_reading", f"Read {state['done']:,} things so far" + (f", {left:,} to go. It carries on when you're away and plugged in." if left else ". It's all caught up.") if state["done"] or left else "")
+
+    @objc.python_method
+    def mindChanged(self) -> None:
+        if self.mindShown:
+            AppHelper.callAfter(self.hud.hear, "mind_new", len(self.mind))
+
+    @objc.python_method
+    def showMind(self) -> None:
+        self.hud.hear("mind", self.mind.graph() if len(self.mind) else None)
+        self.hud.hear("mind_pile", {"pruned": self.mind.pruned()[-60:], "suggest": self.mind.worth_pruning()})
 
     @objc.python_method
     def loadPlugins(self) -> None:
@@ -575,12 +662,25 @@ class VectorApp(F.NSObject):
             return f"{remaining(going[0][1])[:1].upper()}{remaining(going[0][1])[1:]} left." if going else "There's no timer running."
         if do == "remember":
             said = hands.now("remember", fact=value)
+            if said.startswith("Remembered"):
+                self.mind.learn([{"name": "You", "facts": [value]}])
             self.memoryChanged()
             return "I'll remember that." if said.startswith("Remembered") else said
         if do == "forget":
             gone = self.notebook.forget(value)
             self.memoryChanged()
             return "Forgotten." if gone else None
+        if do == "prune":
+            found = self.mind.get(value) or next((n for n, s in self.mind.search(value, 1) if s > 4), None)
+            if not found:
+                return None
+            gone = self.mind.prune([found.name])
+            AppHelper.callAfter(self.showMind)
+            return f"Pruned {found.name}{f' and the {len(gone) - 1} notes on it' if len(gone) > 1 else ''}. It's in the pile for 30 days."
+        if do == "unprune":
+            back = self.mind.restore([e["file"] for e in self.mind.pruned() if value.lower() in (e["name"].lower(), e["branch"].lower())])
+            AppHelper.callAfter(self.showMind)
+            return f"{back[0] if len(back) == 1 else f'{len(back)} notes'} back where {'it was' if len(back) == 1 else 'they were'}." if back else None
         if do == "routine":
             r = understand(value)
             if not r or not self.routines.add(r):
