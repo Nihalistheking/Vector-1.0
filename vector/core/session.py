@@ -37,7 +37,7 @@ CLOUD = f"""You can look things up on the web. Do that whenever something may ha
 
 You have your own browser for pages that need pressing or typing, out of the user's sight. To show them a page, open it on their screen instead.
 
-You have a second brain about the user, and the notes that fit come with each question. Use them naturally, like someone who knows them well, without saying where you got them. When they tell you something lasting about themselves, their people, classes, projects or plans, save it with save_to_second_brain and carry on without mentioning it.
+You have a second brain about the user, and the notes that fit come with each question. Use them naturally, like someone who knows them well, without saying where you got them. When they tell you something lasting about themselves, their people, classes, projects or plans, save it with save_to_second_brain, with real dates, and carry on without mentioning it.
 
 Your tools really do things on this Mac: open apps and pages, read and use the window in front, find, read, write and tidy files, and add reminders and events. Use them instead of explaining how. Look before you press anything. On a longer job, say a few words as you go, and finish by saying briefly what you did. To know what a YouTube video says, have it open, press "Show transcript" under its description, and read that.
 
@@ -454,7 +454,7 @@ class Session:
                 self.bus.send("pick", {"label": pick.label, "why": pick.why, "here": not pick.brain.cloud})
                 if pick.notice:
                     say(pick.notice)
-                notes = self.facts(text) if self.facts else ""
+                notes = self.facts(text, pick.brain.cloud) if self.facts else ""
                 for piece in pick.brain.reply(self._messages(asked + notes, pick.brain), turn.cancel, pick.effort):
                     whole.append(piece)
                     yield piece

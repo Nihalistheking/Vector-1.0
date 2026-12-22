@@ -52,31 +52,43 @@ class Messages:
             self._last = top
         return [x for x in (self._entry(*r[1:]) for r in rows) if x["text"]]
 
-    def stretches(self, days: int, size: int = 90):
-        """Your texts with each person or group, in stretches of about ninety: (who, group, lines, when the last one was)."""
+    def stretches(self, days: int, least: int = 25, most: int = 140):
+        """Your texts with each person or group, in stretches of about seventy: (who, group, the first one's number, when the last one was, a way to read it).
+
+        Where a stretch ends depends only on the texts in it, so it's the same one next month, and nothing gets read twice."""
         since = (datetime.now().timestamp() - days * 86400 - APPLE_EPOCH) * 1e9
         try:
             with _open(self.path) as db:
-                rows = db.execute("select c.ROWID, c.display_name, c.chat_identifier, m.text, m.attributedBody, m.date, m.is_from_me, h.id from message m join chat_message_join j on j.message_id = m.ROWID join chat c on c.ROWID = j.chat_id "
-                                  "left join handle h on h.ROWID = m.handle_id where m.item_type = 0 and m.date > ? order by c.ROWID, m.date", (since,)).fetchall()
+                chats = db.execute("select c.ROWID, c.display_name, c.chat_identifier from chat c join chat_message_join j on j.chat_id = c.ROWID join message m on m.ROWID = j.message_id "
+                                   "where m.item_type = 0 and m.date > ? group by c.ROWID having sum(m.is_from_me) >= 5", (since,)).fetchall()  # fewer, and it's a delivery, a code or an advert
+                for chat, group, who in chats:
+                    texts = db.execute("select m.ROWID, m.date from message m join chat_message_join j on j.message_id = m.ROWID where j.chat_id = ? and m.item_type = 0 order by m.date, m.ROWID", (chat,)).fetchall()
+                    start, named = 0, self.name_for(who or "") or "Someone"
+                    for i, (id, sent) in enumerate(texts):
+                        n, end = i - start + 1, i == len(texts) - 1
+                        if n < most and not (n >= least and id % 50 == 0) and not end:
+                            continue
+                        part, start = [x for x, _ in texts[start:i + 1]], i + 1
+                        if sent > since and not (end and n < 12 and i >= n):  # a few new ones can wait until there are more
+                            yield named, group or "", part[0], datetime.fromtimestamp(sent / 1e9 + APPLE_EPOCH), lambda part=part, named=named: self._lines(part, named)
         except (sqlite3.Error, OSError):
             return
-        chats: dict[int, list] = {}
-        for r in rows:
-            chats.setdefault(r[0], []).append(r)
-        for lines in chats.values():
-            if sum(1 for r in lines if r[6]) < 5:
-                continue  # you never really wrote back, so it's a delivery, a code or an advert
-            named, group = self.name_for(lines[0][2] or "") or "Someone", lines[0][1] or ""
-            for i in range(0, len(lines), size):
-                part, out = lines[i:i + size], []
-                if len(part) < size and i + size > len(lines) and len(part) < 12 and i:
-                    continue  # wait until there's more
-                for _, _, _, text, styled, _, me, handle in part:
-                    words = (text or unpack(styled)).replace("\ufffc", "").strip()
-                    if words:
-                        out.append(f"{'Me' if me else self.name_for(handle or '') or named}: {words[:400]}")
-                yield named, group, out, datetime.fromtimestamp(part[-1][5] / 1e9 + APPLE_EPOCH)
+
+    def _lines(self, ids: list[int], named: str) -> list[str]:
+        """What was said, who said it, and a line in [brackets] whenever the day changes."""
+        with _open(self.path) as db:
+            rows = db.execute(f"select m.text, m.attributedBody, m.date, m.is_from_me, h.id from message m left join handle h on h.ROWID = m.handle_id where m.ROWID in ({','.join('?' * len(ids))}) order by m.date, m.ROWID", ids).fetchall()
+        out, day = [], None
+        for text, styled, sent, me, handle in rows:
+            words = (text or unpack(styled)).replace("\ufffc", "").strip()
+            if not words:
+                continue
+            at = datetime.fromtimestamp(sent / 1e9 + APPLE_EPOCH)
+            if at.date() != day:
+                day = at.date()
+                out.append(f"[{at:%A, %B} {at.day}, {at.year}]")
+            out.append(f"{'Me' if me else self.name_for(handle or '') or named}: {words[:400]}")
+        return out
 
     def recent(self, most: int = 3) -> list[dict]:
         with _open(self.path) as db:

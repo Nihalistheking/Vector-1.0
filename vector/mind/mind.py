@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import RLock
 
 from ..core.choices import read_file, save_file
-from .find import Finder, words
+from .find import Finder, alike, words
 from .notes import KINDS, Fact, Note, Shelf, key, tidy_name, today
 from .taste import never
 
@@ -93,12 +93,25 @@ class Mind:
         with self._lock:
             return [(self._notes[k], s) for k, s in self._find.search(text, most) if k in self._notes]
 
-    def overview(self, room: int = 520) -> str:
+    def without(self, note: Note, leave: tuple[str, ...]) -> Note | None:
+        """The same note with everything learned from those places taken out, or None if that was all of it."""
+        if not leave:
+            return note
+        if not self._known(note, leave):
+            return None
+        return replace(note, about="" if note.about_from in leave else note.about, facts=[f for f in note.facts if f.source not in leave],
+                       links={n: how for n, how in note.links.items() if (other := self.get(n)) and self._known(other, leave)})
+
+    @staticmethod
+    def _known(note: Note, leave: tuple[str, ...]) -> bool:
+        return note.kind in ("me", "branch") or bool(note.file) or bool(note.about and note.about_from not in leave) or any(f.source not in leave for f in note.facts)
+
+    def overview(self, room: int = 520, leave: tuple[str, ...] = ()) -> str:
         """What's in here at a glance: each branch and its biggest notes. Enough for a brain to know what to look up."""
         with self._lock:
             parts, used = [], 0
             for b in self.branches():
-                names = [n.name for n in sorted((n for n in self._notes.values() if n.branch == b and n.kind not in ("branch", "file")), key=lambda n: -len(n.links) - len(n.facts))[:7]]
+                names = [n.name for n in sorted((n for n in self._notes.values() if n.branch == b and n.kind not in ("branch", "file") and self._known(n, leave)), key=lambda n: -len(n.links) - len(n.facts))[:7]]
                 part = f"{b}: {', '.join(names)}"
                 if names and used + len(part) < room:
                     parts.append(part)
@@ -131,13 +144,15 @@ class Mind:
         if branch and not self.get(branch):
             self._save(Note(branch, "branch", branch, "", links={YOU: ""}, made=today(), seen=today()))
 
-    def learn(self, items: list[dict], source: str = "said", when: str = "") -> list[str]:
-        """Adds what was learned, joining it to notes that already exist. Returns the names of the notes it touched."""
+    def learn(self, items: list[dict], source: str = "said", when: str = "", kept: list[tuple[str, str]] | None = None) -> list[str]:
+        """Adds what was learned, joining it to notes that already exist. Returns the names of the notes it touched.
+
+        `kept` is filled with each (note, fact) this stands behind, for `unlearn` later."""
         touched = []
         with self._lock:
             for item in items:
                 try:
-                    if name := self._learn(item, source, when or today()):
+                    if name := self._learn(item, source, when or today(), kept if kept is not None else []):
                         touched.append(name)
                 except (TypeError, ValueError, AttributeError, OSError):
                     log.warning("One thing couldn't be saved", exc_info=True)
@@ -145,7 +160,7 @@ class Mind:
             self._changed()
         return touched
 
-    def _learn(self, item: dict, source: str, when: str) -> str | None:
+    def _learn(self, item: dict, source: str, when: str, kept: list[tuple[str, str]]) -> str | None:
         name = tidy_name(item.get("name", ""))
         facts = [" ".join(str(f).split())[:320] for f in item.get("facts") or [] if str(f).strip()]
         facts = [f for f in facts if not never(f)]
@@ -163,15 +178,19 @@ class Mind:
             note = replace(note, facts=[*note.facts], links={**note.links}, also=[*note.also])
             if note.kind == "note" and item.get("kind") in ("topic", "person", "class", "project"):
                 note.kind = item["kind"]
+            if item.get("file") and not (note.file and Path(note.file).expanduser().exists()):
+                note.file = str(item["file"])  # it's new, or it was moved
         if about and (not note.about or (len(about) > len(note.about) * 1.3 and note.kind != "me")):
-            note.about = about
-        known = [set(words(f.text)) for f in note.facts]
+            note.about, note.about_from = about, source
         for f in facts:
-            mine = set(words(f))
-            if mine and any(len(mine & k) >= .8 * max(len(mine), len(k)) for k in known):
-                continue  # it already knows this, maybe in other words
+            if same := next((g for g in note.facts if alike(f, g.text)), None):  # it already knows this, maybe in other words
+                if same.source == "texts" != source:
+                    note.facts[note.facts.index(same)] = replace(same, source=source)
+                kept.append((note.name, same.text))
+                continue
+            note.facts = [g for g in note.facts if not (g.source == source and alike(g.text, f))]  # the new one says it all, and more
             note.facts.append(Fact(f, when, source))
-            known.append(mine)
+            kept.append((note.name, f))
         note.facts = note.facts[-200:]
         note.seen = max(note.seen or "", when)
         for other in item.get("links") or []:
@@ -181,6 +200,19 @@ class Mind:
                 note.links.setdefault(self.get(other_name).name if self.get(other_name) else other_name, str(how)[:80] if how and not never(str(how)) else "")
         self._save(note)
         return note.name
+
+    def unlearn(self, gone: list[tuple[str, str]]) -> int:
+        """Takes out facts that aren't so any more, because the file or calendar they came from has changed."""
+        n = 0
+        with self._lock:
+            for name in dict.fromkeys(name for name, _ in gone):
+                texts = {t for other, t in gone if other == name}
+                if (note := self.get(name)) and (left := [f for f in note.facts if f.text not in texts]) != note.facts:
+                    n += len(note.facts) - len(left)
+                    self._save(replace(note, facts=left))
+        if n:
+            self._changed()
+        return n
 
     # Pruning. Nothing is ever erased: it waits in the pile, then goes to your Trash.
     def pruned(self) -> list[dict]:
@@ -266,6 +298,8 @@ class Mind:
                 same = frozenset(words(f"{n.about} {' '.join(f.text for f in n.facts)}"))
                 if n.file and n.file.startswith(("/", "~")) and not Path(n.file).expanduser().exists():
                     out.append((3, n, "Its file is gone."))
+                elif not (n.facts or n.about or n.file):
+                    out.append((3, n, "There's nothing left in it."))
                 elif len(same) > 4 and same in seen:
                     out.append((2, n, f"Says the same as {seen[same]}."))
                 elif age > 365 and k not in linked and len(n.facts) < 3:

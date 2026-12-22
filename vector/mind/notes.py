@@ -43,10 +43,11 @@ class Note:
     made: str = ""
     seen: str = ""                                        # when it last came up
     file: str = ""                                        # the file or page it's about
+    about_from: str = ""                                  # where the line at the top came from, like a fact's source
 
     def text(self) -> str:
         head = [f"kind: {self.kind}", f"branch: {self.branch}", f"made: {self.made}", f"seen: {self.seen}"]
-        head += [f"also: {', '.join(self.also)}"] * bool(self.also) + [f"file: {self.file}"] * bool(self.file)
+        head += [f"also: {', '.join(self.also)}"] * bool(self.also) + [f"file: {self.file}"] * bool(self.file) + [f"about from: {self.about_from}"] * bool(self.about_from and self.about)
         parts = ["---\n" + "\n".join(head) + "\n---", f"# {self.name}"]
         parts += [self.about] * bool(self.about)
         if self.facts:
@@ -70,6 +71,8 @@ def parse(text: str, name: str) -> Note:
             k, v = k.strip(), v.strip().strip('"')
             if k in ("kind", "branch", "made", "seen", "file"):
                 setattr(note, k, v)
+            elif k == "about from":
+                note.about_from = v
             elif k == "also":
                 note.also = [a.strip() for a in v.strip("[]").split(",") if a.strip()]
     if note.kind not in KINDS:

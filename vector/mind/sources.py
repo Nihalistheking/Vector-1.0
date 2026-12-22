@@ -30,6 +30,7 @@ class Piece:
     source: str = "mac"
     file: str = ""
     title: str = ""
+    own_dates: bool = False      # True when the words themselves say what day each part is from
 
     @property
     def day(self) -> str:
@@ -69,7 +70,8 @@ class MacFiles:
         except OSError:
             return
         if depth and any(e.name in PROJECT for e in inside):
-            newest = max((e.stat(follow_symlinks=False).st_mtime for e in inside), default=0)
+            log_ = folder / ".git" / "logs" / "HEAD"  # changes when you commit, not each time something looks at the folder
+            newest = max([e.stat(follow_symlinks=False).st_mtime for e in inside if not e.name.startswith(".")] + ([log_.stat().st_mtime] if log_.exists() else []), default=0)
             yield Piece(f"project:{folder}", newest, f"A code project in a folder called “{folder.name}”", lambda: self._project(folder), file=files.short(folder), title=folder.name)
             return
         for e in sorted(inside, key=lambda e: e.name.lower()):
@@ -109,9 +111,9 @@ class YourCalendar:
         self._day, self._now = day, now
 
     def pieces(self) -> Iterator[Piece]:
-        now = self._now()
+        month = self._now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         months: dict[str, list[dict]] = defaultdict(list)
-        for x in self._day.between(now - timedelta(days=365), now + timedelta(days=120)):
+        for x in self._day.between((month - timedelta(days=360)).replace(day=1), (month + timedelta(days=155)).replace(day=1)):  # whole months, so they don't change each day
             months[f"{x['start']:%Y-%m}"].append(x)
         for month, items in sorted(months.items(), reverse=True):
             again = defaultdict(list)
@@ -124,7 +126,7 @@ class YourCalendar:
                 days = ", ".join(f"{x['start']:%a %b %-d}" for x in times[:8]) + (f" and {len(times) - 8} more" if len(times) > 8 else "")
                 lines.append(f"{what}: {days}, {clock}" + (f", at {first['where'].splitlines()[0][:60]}" if first["where"] else ""))
             text = "\n".join(lines)
-            yield Piece(f"calendar:{month}", float(abs(hash_text(text)) % 10**9), f"Their calendar for {datetime.strptime(month, '%Y-%m'):%B %Y}", lambda text=text: squeeze(text), source="calendar")
+            yield Piece(f"calendar:{month}", float(abs(hash_text(text)) % 10**9), f"Their calendar for {datetime.strptime(month, '%Y-%m'):%B %Y}", lambda text=text: squeeze(text), source="calendar", own_dates=True)
 
 
 class YourTexts:
@@ -133,10 +135,9 @@ class YourTexts:
         self._inbox, self._days = inbox, days
 
     def pieces(self) -> Iterator[Piece]:
-        for who, group, lines, last in self._inbox.stretches(self._days):
+        for who, group, first, last, read in self._inbox.stretches(self._days):
             where = f"a group chat called “{group}”" if group else f"texts between them and {who}"
-            text = "\n".join(lines)
-            yield Piece(f"texts:{group or who}:{last:%Y-%m-%d %H%M}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is", lambda text=text: squeeze(text), source="texts")
+            yield Piece(f"texts:{first}", last.timestamp(), f"Part of {where}. “Me” is the person whose second brain this is. Lines in [brackets] say which day it was", lambda read=read: squeeze("\n".join(read())), source="texts", own_dates=True)
 
 
 class YourTalks:

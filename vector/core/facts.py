@@ -11,16 +11,16 @@ _DAY = re.compile(r"\b(today|tonight|tomorrow|this (?:week|weekend|morning|after
 
 class Facts:
     def __init__(self) -> None:
-        self._sources: list[tuple[re.Pattern, str, Callable[[], str]]] = []
+        self._sources: list[tuple[re.Pattern, str, Callable[[str, bool], str]]] = []
 
     def add(self, about: re.Pattern, name: str, read: Callable[..., str]) -> None:
-        """`read` gives the notes. If it takes something, that's what you said."""
-        takes = bool(inspect.signature(read).parameters)
-        self._sources.append((about, name, read if takes else lambda _: read()))
+        """`read` gives the notes. It can take what you said, and then whether Claude is the one asking."""
+        takes = len(inspect.signature(read).parameters)
+        self._sources.append((about, name, lambda text, cloud: read(*(text, cloud)[:takes])))
 
-    def __call__(self, text: str) -> str:
+    def __call__(self, text: str, cloud: bool = True) -> str:
         said = re.sub(r"[’']", " ", text)
-        notes = [f"{name}:\n{found}" for about, name, read in self._sources if about.search(said) and (found := read(text))]
+        notes = [f"{name}:\n{found}" for about, name, read in self._sources if about.search(said) and (found := read(text, cloud))]
         return "\n\n(Notes from this Mac, for this question only. Use what's relevant.\n" + "\n\n".join(notes) + ")" if notes else ""
 
 

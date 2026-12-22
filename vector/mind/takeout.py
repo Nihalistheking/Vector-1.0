@@ -21,7 +21,7 @@ from pathlib import Path
 
 from ..core.choices import read_file, save_file
 from ..hands import files
-from .sources import BORING, READS, Piece, squeeze
+from .sources import BORING, READS, Piece, hash_text, squeeze
 from .taste import never
 
 log = logging.getLogger("vector.mind")
@@ -140,9 +140,10 @@ class Takeout:
         for page in sorted(self._pages.glob("*.txt")) if self._pages.is_dir() else []:
             kind, rest = page.stem.split(" ", 1)
             month = re.search(r"\d{4}-\d{2}", rest)
-            stamp = datetime.strptime(month[0], "%Y-%m").timestamp() if month else page.stat().st_mtime
+            text = page.read_text()
+            stamp = (datetime.strptime(month[0], "%Y-%m").timestamp() if month else 0) + hash_text(text) % 80_000  # in order, and different if a newer export has more in it
             what = f"Emails they wrote in {month[0]}. “To” is who they wrote to" if kind == "mail" else f"One of their Google calendars, {month[0]}"
-            yield Piece(f"google:{page.stem}", stamp, what, lambda page=page: squeeze(page.read_text()), source="mail" if kind == "mail" else "calendar")
+            yield Piece(f"google:{page.stem}", stamp, what, lambda text=text: squeeze(text), source="mail" if kind == "mail" else "calendar", own_dates=True)
         for path in map(Path, read_file(self._list, [])):
             if not path.exists():
                 continue

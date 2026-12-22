@@ -24,7 +24,7 @@ from .brain.switchboard import Switchboard
 from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
 from .core.bus import Bus
-from .core.choices import Choices
+from .core.choices import Choices, read_file, save_file
 from .core.facts import ABOUT_SCHOOL, ABOUT_THE_BRIEFING, ABOUT_YOUR_DAY, HOW_TO_BRIEF, Facts
 from .core.notebook import Notebook
 from .core.mac import MacStats
@@ -106,10 +106,10 @@ class VectorApp(F.NSObject):
         self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
         self.courses, self.assignments, self.schoolBusy, self.schoolSays = None, None, False, {}
         self.session.facts.add(ABOUT_SCHOOL, "School", lambda: school.in_words(self.courses or [], self.assignments or [], datetime.now().date()))
-        self.mind, self.mindShown, self.mindBusy = Mind(config.DATA / "brain", self.mindChanged), False, False
+        self.mind, self.mindShown = Mind(config.DATA / "brain", self.mindChanged), False
         self.talks = YourTalks(config.DATA / "brain" / ".talks")
         self.session.learned_from = self.talks.keep
-        self.session.facts.add(re.compile(""), "From your second brain about the user", lambda asked: recall(self.mind, asked))
+        self.session.facts.add(re.compile(""), "From your second brain about the user", lambda asked, cloud: recall(self.mind, asked, leave=self.heldBack() if cloud else ()))
         self.timers = Timers(self.timerRang, lambda: AppHelper.callAfter(self.showDay))
         self.notebook = Notebook(config.DATA / "memory.md")
         self.dropped: tuple[float, list[str]] = (0, [])
@@ -122,7 +122,7 @@ class VectorApp(F.NSObject):
         self.hud.hear("routines", self.routines.all)
         names = Names()
         self.inbox = Inbox([Messages(name_for=names), WhatsApp()], lambda x: AppHelper.callAfter(self.notify, x["who"], x["app"], x["text"]))
-        self.hands.mind = self.mind
+        self.hands.mind, self.hands.leave = self.mind, self.heldBack
         self.takeout = Takeout(config.DATA / "brain")
         self.reader = Reader(self.mind, config.DATA / "brain", [YourTalks(config.DATA / "brain" / ".talks"), YourCalendar(self.day), MacFiles(Path.home(), permissions.can_read_protected_files, (config.ROOT,)), YourTexts(self.inbox.sources[0]), self.takeout],
                              self.askLocal, self.youAreAway, lambda state: AppHelper.callAfter(self.showReading, state), self.session.reread)
@@ -540,7 +540,8 @@ class VectorApp(F.NSObject):
         self.mind.sweep(files.trash)
         log.info("Your second brain has %d notes", len(self.mind))
         Thread(target=self.watchNotes, name="notes", daemon=True).start()
-        self.reader.run(lambda: self.choices.now["big_read"])
+        if not os.environ.get("VECTOR_DATA"):  # a test with throwaway settings must never go through your real files
+            self.reader.run(lambda: self.choices.now["big_read"])
 
     @objc.python_method
     def addGoogle(self, exports: list[str]) -> None:
@@ -558,6 +559,21 @@ class VectorApp(F.NSObject):
         self.session.announce(f"Got it. That's {total['documents']} documents, {total['emails']} emails you sent and {total['events']} calendar events. I'll read them while you're away.")
 
     @objc.python_method
+    def heldBack(self) -> tuple[str, ...]:
+        """What Claude isn't shown from the second brain. The local brain always sees all of it."""
+        return () if self.choices.now["brain_texts"] else ("texts",)
+
+    @objc.python_method
+    def suggestPruning(self) -> None:
+        """Once a week, on Sunday from 5 PM, while you're here. You decide what goes."""
+        now, asked = datetime.now(), config.DATA / "brain" / ".suggested.json"
+        if now.weekday() != 6 or now.hour < 17 or read_file(asked, "") == now.date().isoformat() or self.youAreAway():
+            return
+        save_file(asked, now.date().isoformat())
+        if (n := len(self.mind.worth_pruning())) >= 3:
+            self.session.announce(f"Your second brain has {n} notes that look worth pruning. They're under Brain, in Timelines, whenever you like.")
+
+    @objc.python_method
     def watchNotes(self) -> None:
         """Picks up notes you change in the folder yourself, and empties the pruned pile after 30 days."""
         day = datetime.now().date()
@@ -565,6 +581,7 @@ class VectorApp(F.NSObject):
             time.sleep(60)
             if self.mind.reload():
                 self.mindChanged()
+            self.suggestPruning()
             if datetime.now().date() != day:
                 day = datetime.now().date()
                 self.mind.sweep(files.trash)

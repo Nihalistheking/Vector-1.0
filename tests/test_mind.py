@@ -103,3 +103,40 @@ def test_a_question_gets_the_notes_it_needs_and_no_more(mind):
     for asked in ("why is the sky blue", "what's the capital of Peru", "explain how volcanoes work", "translate good morning into French"): assert recall(mind, asked) == "", (asked, recall(mind, asked))
     lost = recall(mind, "what should I do about my kayak"); assert "What's in it: " in lost and "School: Chemistry" in lost, "it says what there is, so Claude knows where to look"
     assert "Friday" in recall(mind, "class test exam grade", sure=MAYBE) and len(recall(mind, "tell me everything about me and my life")) > 40 and recall(Mind(mind.shelf.folder / "empty"), "what do I owe") == ""
+
+
+def test_what_came_from_texts_can_be_held_back_from_claude(tmp_path):
+    """You can stop Claude using notes made from texts. Nothing from them may slip through: not a fact, a summary, a name or a link."""
+    from vector.mind.recall import MAYBE, recall
+    m = Mind(tmp_path / "b"); m.learn([{"name": "Robotics", "kind": "topic", "branch": "Projects", "about": "Your robotics team.", "facts": ["The robot weighs forty pounds"], "links": ["Sam", "Eli"]}, {"name": "Eli", "kind": "person", "facts": ["Eli codes for robotics"]}], "mac", "2026-12-01")
+    m.learn([{"name": "Sam", "kind": "person", "about": "Sam is moving to Ohio.", "facts": ["Sam wants to quit robotics"], "links": ["Robotics"]}, {"name": "Robotics", "facts": ["Practice is secretly at the park"]}], "texts", "2026-12-20")
+    everything = recall(m, "tell me about robotics", sure=MAYBE); assert all(w in everything for w in ("Ohio", "quit", "park", "forty", "Eli"))
+    for asked in ("tell me about robotics", "who is Sam", "what about Ohio", "tell me about me", "what should I do about my kayak"):
+        held = recall(m, asked, sure=MAYBE, leave=("texts",)); assert not any(w in held for w in ("Sam", "Ohio", "quit", "park")), (asked, held)
+    assert "forty" in recall(m, "robotics", sure=MAYBE, leave=("texts",)) and "Eli" in recall(m, "robotics", sure=MAYBE, leave=("texts",))
+    again = Mind(tmp_path / "b"); assert again.get("Sam").about_from == "texts" and "Sam" not in recall(again, "who is Sam", sure=MAYBE, leave=("texts",)), "it's still known after closing Vector"
+
+
+def test_newer_facts_win_when_two_fit_equally(tmp_path):
+    from vector.mind.recall import recall
+    m = Mind(tmp_path / "b")
+    for i in range(1, 10): m.learn([{"name": "Chess club", "kind": "topic", "branch": "School", "facts": [f"Meeting {i} was about opening {i}"]}], "said", f"2026-0{i}-01")
+    assert len(m.get("chess club").facts) == 9; said = recall(m, "chess club"); assert "2026-09-01" in said and "2026-01-01" not in said and said.index("2026-09-01") < said.index("2026-08-01")
+
+
+def test_a_change_is_news_and_a_repeat_is_not(tmp_path):
+    from vector.mind.find import alike
+    for new, old in (("Robotics practice moved to 5 PM on Thursday", "Robotics practice moved to 5 PM on Tuesday"), ("The essay is due January 12", "The essay is due January 9"), ("Practice is at 5 PM in the big gym", "Practice is at 6 PM in the big gym"), ("You no longer play trumpet in the school band", "You play trumpet in the school band"),
+                     ("Zoe is the driver for the spring competition team", "Eli is the driver for the spring competition team"), ("You want to learn rock climbing this winter", "You want to learn rock climbing this summer"), ("Priya can't come to the poster session", "Priya can come to the poster session"), ("Dinner is at 7 pm", "Dinner is at 7 am"), ("你喜欢下棋", "你喜欢唱歌")): assert not alike(new, old), (new, old)
+    for new, old in (("The essay is due January 9", "The essay is due on January 9, in English 10"), ("You play the trumpet", "you play trumpet"), ("Eli codes for robotics.", "Eli codes for the robotics team"), ("José likes chess", "Jose likes chess")): assert alike(new, old), (new, old)
+    m = Mind(tmp_path / "b"); say = lambda *f: m.learn([{"name": "Essay", "facts": list(f)}], "said", "2026-12-01"); say("The essay is due January 9"); say("The essay is due January 9 at noon in English 10"); assert [f.text for f in m.get("essay").facts] == ["The essay is due January 9 at noon in English 10"], "the fuller one takes its place"
+    say("The essay is due January 12"); assert len(m.get("essay").facts) == 2, "a moved date is kept"
+    m.learn([{"name": "José", "kind": "person", "facts": ["Plays the drums"]}, {"name": "国际象棋", "facts": ["每周三下棋"]}]); assert m.search("jose")[0][0].name == "José" and m.search("国际象棋")[0][0].name == "国际象棋"
+
+
+def test_what_a_changed_file_no_longer_says_goes(tmp_path):
+    m = Mind(tmp_path / "b"); kept = []; m.learn([{"name": "Recital", "facts": ["The recital is on January 5", "It's on Main Street"]}], "calendar", kept=kept); assert kept == [("Recital", "The recital is on January 5"), ("Recital", "It's on Main Street")]
+    assert m.unlearn([kept[0], ("Nobody", "x")]) == 1 and [f.text for f in m.get("recital").facts] == ["It's on Main Street"] and m.unlearn([kept[0]]) == 0
+    m.unlearn([kept[1]]); assert m.worth_pruning()[0]["why"] == "There's nothing left in it."
+    old = tmp_path / "old.txt"; old.write_text("x"); m.learn([{"name": "Lab", "kind": "file", "file": str(old)}]); m.learn([{"name": "Lab", "file": str(tmp_path / "copy.txt")}]); assert m.get("lab").file == str(old), "a copy changes nothing"
+    old.unlink(); m.learn([{"name": "Lab", "file": str(tmp_path / "new.txt")}]); assert m.get("lab").file.endswith("new.txt"), "a moved file is followed"

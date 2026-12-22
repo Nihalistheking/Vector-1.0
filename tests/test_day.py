@@ -37,3 +37,9 @@ def test_callbacks_hand_nothing_back_to_macos():
         for line in file.read_text().splitlines():
             if re.search(r"(usingBlock_|_block_|[cC]ompletion(?:Handler)?_)\(.*lambda", line):
                 assert re.search(r"lambda ok: log\.|and None\)", line), f"{file.name}: {line.strip()[:120]}"
+
+
+def test_notes_know_who_is_asking():
+    import re
+    f = Facts(); f.add(re.compile(""), "A", lambda: "always"); f.add(re.compile(""), "B", lambda said: said.upper()); f.add(re.compile(""), "C", lambda said, cloud: "for Claude" if cloud else "for the Mac")
+    assert all(w in f("hi") for w in ("always", "HI", "for Claude")) and "for the Mac" in f("hi", False) and "for Claude" not in f("hi", False)

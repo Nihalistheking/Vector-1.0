@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -22,9 +23,36 @@ def stem(word: str) -> str:
     return word[:-1] if len(word) > 4 and word[-1] == word[-2] and word[-1] not in "aeiouls" else word.rstrip("e") if len(word) > 4 else word
 
 
+def _plain(text: str) -> str:
+    """Small letters without accents, so “José” and “jose” are the same."""
+    text = text.lower()
+    return text if text.isascii() else "".join(c for c in unicodedata.normalize("NFKD", text) if unicodedata.category(c) != "Mn")
+
+
 def words(text: str) -> list[str]:
-    found = [w for w in re.findall(r"[a-z0-9]+", re.sub(r"['’]s?\b", "", text.lower())) if w not in _STOP]
+    found = [w for w in re.findall(r"[^\W_]+", re.sub(r"['’]s?\b", "", _plain(text))) if w not in _STOP]
     return [stem(_SAME.get(w, _SAME.get(stem(w), w))) for w in found]
+
+
+_WHEN = set(words("monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december "
+                  "spring summer autumn fall winter morning afternoon evening night noon midnight today tonight tomorrow yesterday weekend"))
+_NOT = re.compile(r"\b(?:not|never|no longer|without|stopped|quit|dropped|cancell?ed|instead|refus\w+|against|except)\b|n['’]t\b", re.I)
+_NUMBER = re.compile(r"\d+(?:[:.,/]\d+)*(?:\s?[ap]\.?m\b)?")
+
+
+def alike(new: str, old: str, least: float = .9) -> bool:
+    """Whether a fact adds nothing to one that's already known. A different day, number or name, or a “not”, makes it news, however alike the rest is."""
+    a, b = set(words(new)), set(words(old))
+    if not a or not b:
+        return new.strip().lower() == old.strip().lower()
+    if bool(_NOT.search(new)) != bool(_NOT.search(old)) or set(_NUMBER.findall(new.lower())) - set(_NUMBER.findall(old.lower())):
+        return False
+    if a <= b:
+        return True
+    if len(a & b) < least * max(len(a), len(b)):
+        return False
+    names = {w for said in re.findall(r"\b[A-Z][\w’'-]*", new) for w in words(said)}
+    return not (a - b) & (_WHEN | names)
 
 
 class Finder:

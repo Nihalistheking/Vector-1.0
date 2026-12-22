@@ -31,6 +31,9 @@ class Reader:
         self.left: int | None = None
         with self._open() as db:
             db.execute("create table if not exists done(id text primary key, stamp real, how text, at real)")
+            db.execute("create table if not exists made(piece text, note text, fact text)")
+            db.execute("create index if not exists by_piece on made(piece)")
+            db.execute("create index if not exists by_fact on made(note, fact)")
 
     @contextmanager
     def _open(self):
@@ -99,9 +102,9 @@ class Reader:
         except Exception:
             log.warning("Something couldn't be opened", exc_info=True)
             return "can't be read"
-        if len(text.split()) < 12:
+        if sum(len(line.split()) for line in text.splitlines() if not line.startswith("[")) < 12:  # lines in brackets are only dates
             return "nothing in it"
-        stop, over = Event(), Event()
+        stop, over, kept = Event(), Event(), []
 
         def watch() -> None:
             while not over.wait(.4):
@@ -110,13 +113,28 @@ class Reader:
                     return
         Thread(target=watch, daemon=True).start()
         try:
-            got = take_in(self._mind, lambda messages, shape: self._ask(messages, shape, stop), piece.what, text, piece.source, piece.day if piece.source != "calendar" else "", piece.file, piece.title)
+            got = take_in(self._mind, lambda messages, shape: self._ask(messages, shape, stop), piece.what, text, piece.source, piece.day if piece.source != "calendar" else "", piece.file, piece.title,
+                          "" if piece.own_dates else piece.day, kept)
+            if got is not None:
+                self._replace(piece.id, kept)
         except Exception:
             log.warning("One piece couldn't be understood", exc_info=True)
             return "failed"
         finally:
             over.set()
         return "stopped" if got is None and stop.is_set() else "failed" if got is None else "read"
+
+    def _replace(self, id: str, kept: list[tuple[str, str]]) -> None:
+        """If this was read before and has changed, what it used to say goes, unless something else says it too. A project's history is kept."""
+        with self._open() as db:
+            before = db.execute("select note, fact from made where piece = ?", (id,)).fetchall()
+            if id.startswith("project:"):
+                kept = [*kept, *(x for x in before if x not in kept)]
+            db.execute("delete from made where piece = ?", (id,))
+            db.executemany("insert into made values(?, ?, ?)", [(id, *x) for x in dict.fromkeys(kept)])
+            gone = [x for x in before if x not in kept and not db.execute("select 1 from made where note = ? and fact = ? limit 1", x).fetchone()]
+        if gone:
+            self._mind.unlearn(gone)
 
     def run(self, on: Callable[[], bool]) -> None:
         """Runs for as long as Vector does. Call it on its own thread."""

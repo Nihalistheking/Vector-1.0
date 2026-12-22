@@ -252,3 +252,23 @@ def test_every_part_loads():
     assert len(names) > 40
     for name in names:
         importlib.import_module(name)
+
+
+def test_every_name_used_exists():
+    """Python only notices a missing import when that line runs, which for some of these is once a week."""
+    import builtins
+    import dis
+    import importlib
+    import types
+    from pathlib import Path
+    root, missing = Path(__file__).parents[1], []
+    for f in (root / "vector").rglob("*.py"):
+        if f.name == "__main__.py":
+            continue
+        where = importlib.import_module(str(f.relative_to(root).with_suffix("")).replace("/", ".").removesuffix(".__init__"))
+        inside = [compile(f.read_text(), str(f), "exec")]
+        while inside:
+            code = inside.pop()
+            inside += [c for c in code.co_consts if isinstance(c, types.CodeType)]
+            missing += [f"{where.__name__}: {s.argval}" for s in dis.get_instructions(code) if s.opname == "LOAD_GLOBAL" and not (hasattr(where, s.argval) or hasattr(builtins, s.argval))]
+    assert not missing, sorted(set(missing))
