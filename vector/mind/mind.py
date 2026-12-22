@@ -102,9 +102,9 @@ class Mind:
                     count[n.branch] = count.get(n.branch, 0) + 1
             return dict(sorted(count.items(), key=lambda x: -x[1]))
 
-    def search(self, text: str, most: int = 12) -> list[tuple[Note, float]]:
+    def search(self, text: str, most: int = 12, strict: bool = False) -> list[tuple[Note, float]]:
         with self._lock:
-            return [(self._notes[k], s) for k, s in self._find.search(text, most) if k in self._notes]
+            return [(self._notes[k], s) for k, s in self._find.search(text, most, strict) if k in self._notes]
 
     def without(self, note: Note, leave: tuple[str, ...]) -> Note | None:
         """The same note with everything learned from those places taken out, or None if that was all of it."""

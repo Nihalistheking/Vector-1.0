@@ -202,3 +202,24 @@ def test_a_trash_that_says_no_loses_nothing(tmp_path):
     m = Mind(tmp_path / "b"); m.learn([{"name": "Kite", "branch": "Ideas", "facts": ["Build a kite"]}]); m.prune(["Kite"], date(2026, 11, 1))
     def refuse(path): raise OSError("no")
     assert m.sweep(refuse, date(2026, 12, 20)) == 0 and len(m.pile()) == 1 and m.restore(m.pile()[0]["files"]) == ["Kite"] and m.get("Kite").facts[0].text == "Build a kite"
+
+
+def test_things_about_you_come_up_one_at_a_time(tmp_path):
+    from vector.mind.recall import recall
+    m = Mind(tmp_path / "b"); m.learn([{"name": "You", "facts": ["You're switching to AP Biology next year", "You like rock climbing", "You want to be a neuroscientist", "Your locker is number 214", "You're learning CAD from Zoe"]}], "texts", "2026-12-17")
+    for asked, has, hasnt in (("which bio class am I taking next year", "AP Biology", "locker"), ("what's my locker number", "214", "climbing"), ("what am I learning from Zoe", "CAD", "locker")): said = recall(m, asked); assert has in said and hasnt not in said, (asked, said)
+    assert "- You: " in recall(m, "what's my locker number") and recall(m, "why is the sky blue") == "" and all(w in recall(m, "tell me about me") for w in ("climbing", "214")) and "214" not in recall(m, "what's my locker number", leave=("texts",))
+
+
+YOURS = [{"name": "You", "facts": ["You're switching to AP Biology next year", "You like rock climbing", "You want to be a neuroscientist", "Your locker is number 214", "You're learning CAD from Zoe", "You prefer studying at night", "Your favorite food is biryani", "You're in charge of the engineering notebook"]},
+         {"name": "Zoe Park", "kind": "person", "about": "A friend from robotics.", "facts": ["Zoe got into a summer program at a marine lab", "Zoe's birthday is March 3", "You promised to bring Zoe the drill on Saturday, December 19, 2026"]}, {"name": "Chemistry", "kind": "class", "branch": "School", "about": "Junior chemistry with Ms. Rivera.", "facts": ["The limiting reactants quiz is on January 9"]},
+         {"name": "Robotics", "kind": "topic", "branch": "Projects", "facts": ["The qualifier is on January 17 in San Jose", "Eli still has to tune the heading lock"]}, {"name": "Gatsby essay", "kind": "file", "branch": "School", "about": "An essay on the green light.", "file": "~/Documents/Gatsby essay.docx"}]
+
+
+@pytest.mark.parametrize("asked, has", [("when is Zoe's birthday", "March 3"), ("what did I promise people", "drill"), ("what food do I like", "biryani"), ("what do I want to be", "neuroscientist"), ("when's our next competition", "January 17"), ("where's my essay about gatsby", "Gatsby essay.docx"), ("when do I study best", "night"), ("what's due in chem", "January 9"),
+    ("who could help me with CAD", "Zoe"), ("what's left to do on the robot", "heading lock"), ("which bio class am I taking next year", "AP Biology"), ("tell me about Zoe", "marine lab"), ("what is Zoe doing this summer", "marine lab"), ("what are my hobbies", "climbing"), ("who teaches my chemistry class", "Rivera"), ("find me my gatsby essay", "Gatsby essay.docx"),
+    ("what is the speed of light", ""), ("write me a haiku about winter", ""), ("how tall is mount everest", ""), ("what's 5 factorial", ""), ("tell me a joke", ""), ("translate hello to Spanish", ""), ("who won the world cup in 2018", ""), ("how do I say good night in French", None), ("why do cats purr at night", ""), ("give me three facts about the number 9", ""), ("what's a neuron", "")])
+def test_everyday_questions_get_the_right_notes(tmp_path, asked, has):
+    from vector.mind.recall import recall
+    m = Mind(tmp_path / "b"); m.learn(YOURS, "mac", "2026-12-20"); said = recall(m, asked)
+    assert has is None or (has in said if has else said == ""), said

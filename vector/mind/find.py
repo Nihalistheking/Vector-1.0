@@ -8,10 +8,10 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 
-_STOP = set("a an and are as at be been but by can could did do does for from get got had has have he her him his how i if in into is it its just know let me my of on or our out she so some tell than that the their them then there these they this to up us was we were what when where which who why will with would you your about any more much many really please hey vector think remember thing things going like want need should".split())
+_STOP = set("next last left best good great really thing things a an and are as at be been but by can could did do does for from get got had has have he her him his how i if in into is it its just know let me my of on or our out she so some tell than that the their them then there these they this to up us was we were what when where which who why will with would you your about any more much many really please hey vector think remember thing things going like want need should".split())
 _SAME = {w: group.split()[0] for group in (
     "grandma grandmother nana granny", "grandpa grandfather", "mom mother mum", "dad father", "robot bot", "essay paper composition", "test exam quiz midterm final", "homework hw assignment worksheet",
-    "professor prof", "picture photo pic image", "movie film", "college university uni", "bike bicycle", "phone cell iphone", "teacher instructor", "friend buddy pal", "birthday bday", "competition contest tournament meet",
+    "professor prof", "picture photo pic image", "movie film", "college university uni", "bike bicycle", "phone cell iphone", "teacher instructor", "friend buddy pal", "birthday bday", "competition contest tournament meet qualifier scrimmage championship",
     "math maths", "drift swerve", "music guitar piano song band trumpet violin drums", "code program script software", "internship intern", "trip vacation travel", "car drive driving", "food recipe cook bake", "promise owe", "study revise review", "hard difficult tough struggle", "due deadline", "plan schedule agenda", "sport game match") for w in group.split()}
 
 
@@ -94,13 +94,16 @@ class Finder:
                 i += 1
         return forms
 
-    def search(self, text: str, most: int = 12) -> list[tuple[str, float]]:
-        """(note, how well it fits from 0 to 10), best first. About 3.5 and up means it's really about this."""
+    def search(self, text: str, most: int = 12, strict: bool = False) -> list[tuple[str, float]]:
+        """(note, how well it fits from 0 to 10), best first. About 3.5 and up means it's really about this.
+
+        `strict` is for a question that may have nothing to do with you: one word in common isn't enough, unless it's in the note's name."""
         if not self._size:
             return []
         asked, total, usual = list(dict.fromkeys(words(text))), len(self._size), sum(self._size.values()) / len(self._size)
         score: dict[str, float] = defaultdict(float)
         hits: dict[str, int] = defaultdict(int)
+        named: set[str] = set()
         cover: dict[str, float] = defaultdict(float)  # how much of what you asked it has, with rare words counting more
         whole = 0.0
         for w in asked:
@@ -115,7 +118,12 @@ class Finder:
             for id, s in best.items():
                 score[id] += s
                 hits[id] += 1
+                if any(self._where[f].get(id, 0) >= 4 for f, _ in self._forms(w)):
+                    named.add(id)
                 cover[id] += weight
         for id in score:
             score[id] *= .55 + .45 * hits[id] / max(1, len(asked))  # a note that has every word beats one that repeats a single word
-        return [(id, 10 * cover[id] / whole) for id, _ in sorted(score.items(), key=lambda x: -x[1])[:most]]
+        fit = {id: 10 * c / whole for id, c in cover.items()}
+        for id in named:
+            fit[id] = max(fit[id], min(3.6, fit[id] * 1.5))  # its name came up, which says more than a word somewhere inside it
+        return [(id, fit[id]) for id, _ in sorted(score.items(), key=lambda x: -x[1])[:most] if not strict or hits[id] > 1 or id in named]
