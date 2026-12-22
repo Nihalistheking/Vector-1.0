@@ -30,6 +30,7 @@ let screen = 'home', focused = null, booted = false;
 
 // ---- time
 const opened = Date.now(), clock = () => sample() ? new Date(SAMPLE.start.getTime() + Date.now() - opened) : new Date();
+const starts = e => mins(e.at) + (e.day || 0) * 1440, stops = e => e.to ? mins(e.to) + (e.day || 0) * 1440 + (mins(e.to) < mins(e.at) ? 1440 : 0) : starts(e);
 const mins = t => { const [h, m] = t.split(':'); return h * 60 + +m; }, minute = () => clock().getHours() * 60 + clock().getMinutes();
 const pretty = m => `${(m / 60 | 0) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m % 1440 >= 720 ? 'PM' : 'AM'}`;
 const greeting = () => { const h = clock().getHours(); return (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (choices.use_name && choices.name ? `, ${choices.name}` : '') + (h < 5 ? '?' : '.'); };
@@ -45,10 +46,12 @@ const steps = list => `<ol class="steps">${list.map(s => `<li class="${s.did ? '
 
 // ---- panels
 const PANELS = {
-  setup: {title: 'Finish setting up', body: () => `<p>Vector can’t hear your talk key yet. Turn on <b>Vector</b> under Input Monitoring.</p><button data-tell="open_keys">Open that setting</button><p class="soft">Until then, hold the sphere or the space bar to talk.</p>`},
+  setup: {title: 'Finish setting up', body: () => off().slice(0, 3).map(p => `<div class="row" style="align-items:center"><span>${esc(p.title)}<br><span class="soft" style="font-size:14px">${esc(p.why)}</span></span><button data-tell="permit" data-value="${esc(p.id)}">Turn on</button></div>`).join('') + '<button class="slight" data-later>Not now</button>'},
   today: {title: 'Today', big: true, empty: 'Your calendar, reminders and timers show up here once they’re connected.', body(d) {
-    const t = minute(), next = d.find(e => mins(e.at) > t); if (!next) return '<p class="soft">Nothing left today.</p>';
-    return `<div class="next"><div class="hero">${span(mins(next.at) - t)}</div><strong>${esc(next.what)}</strong><span class="soft">${pretty(mins(next.at))}${next.to ? ` to ${pretty(mins(next.to))}` : ''}</span></div>` + d.filter(e => e !== next && mins(e.at) > t).map(e => row(e.what, pretty(mins(e.at)))).join(''); }},
+    const t = minute(), list = d.filter(e => !e.all_day && starts(e) > t), next = list[0], all = d.filter(e => e.all_day && !e.day || e.late), extra = all.length ? `<div class="soft">${all.slice(0, 2).map(e => esc(e.what)).join(', ')}${all.length > 2 ? ` and ${all.length - 2} more` : ''}</div>` : '';
+    if (!next) return `<p class="soft">Nothing left today, and tomorrow is clear.</p>${extra}`;
+    const later = e => (e.day ? 'Tomorrow, ' : '') + pretty(mins(e.at));
+    return `<div class="next"><div class="hero">${span(starts(next) - t)}</div><strong>${esc(next.what)}</strong><span class="soft">${later(next)}${next.to ? ` to ${pretty(mins(next.to))}` : ''}</span></div>` + list.slice(1, 4).map(e => row(e.what, later(e))).join('') + extra; }},
   school: {title: 'School', big: true, empty: 'Grades, due dates and what-if grades show up here once StudentVUE and Schoology are connected.', body: d => arcs(d) + `<div class="few">${d.classes.slice(0, 4).map(c => `<span>${esc(c.name)}</span><span class="${c.slipping ? 'warn' : ''}">${c.grade.toFixed(1)}</span>`).join('')}</div>` + d.due.map(e => `<div>${row(e.what, e.when, e.soon ? 'warn' : 'soft')}${bar(e.done).replace('"bar"', '"bar due"')}</div>`).join('')},
   job: {title: 'What Vector’s doing', big: true, empty: 'Ask something and each step shows up here as it happens.', body: d => { const c = data('claude'); return `<div><div style="font-size:19px;line-height:1.25">${esc(d.title)}</div><div class="soft">${esc(d.brain)}</div></div>${steps(d.steps)}` + (c?.left == null ? '' : `<div>${row(`Claude limit, ${c.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${c.left}% left`, '')}${bar(c.left, 10)}</div>`); }},
   talks: {title: 'Conversation', empty: 'What you say, and what Vector says back, shows up here.', body: d => d.slice(-3).map(t => `<div><div class="soft">${esc(t.you)}</div><div>${esc(t.say)}</div></div>`).join('')},
@@ -56,6 +59,7 @@ const PANELS = {
   mac: {title: 'This Mac', empty: 'Checking…', body: d => `<div class="dials">${dial(d.memory, 'Memory', d.memory > 90)}${dial(d.cpu, 'CPU')}${dial(d.gpu, 'GPU')}${d.battery == null ? '' : dial(d.battery, 'Battery', d.battery < 15)}</div>`},
   music: {title: 'Music', body: d => `<div class="row"><span>${esc(d.title)}<br><span class="soft">${esc(d.by)}</span></span><span class="eq" style="width:58px">${Array.from({length: 9}, (_, i) => `<i style="animation-duration:${.5 + (i * 37 % 50) / 70}s"></i>`).join('')}</span></div>${bar(d.done)}`},
 };
+const off = () => (live.permissions || []).filter(p => !p.on);
 const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
 const plain = (title, html, cls = 'c12', meta = '') => `<section class="panel ${cls}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><header><h2>${title}</h2><span class="meta">${meta}</span></header><div class="body">${html}</div></section>`;
 const overlay = () => body.classList.contains('overlay');
@@ -69,11 +73,11 @@ function fit() {  // in a short window panels get tighter, then the least import
 function wanted() {
   const has = k => data(k) && (!Array.isArray(data(k)) || data(k).length);
   if (overlay()) return [['today', 'school', 'talks'].filter(k => has(k) && (k !== 'talks' || !has('school'))), ['job', 'messages', 'mac'].filter(has)];
-  return [[...(bridge && !live.keys ? ['setup'] : []), 'today', 'school'], ['job', has('messages') || !has('talks') ? 'messages' : 'talks', 'mac', ...(has('music') ? ['music'] : [])]];
+  return [[...(bridge && booted && off().length && !live.later ? ['setup'] : []), 'today', 'school'], ['job', has('messages') || !has('talks') ? 'messages' : 'talks', 'mac', ...(has('music') ? ['music'] : [])]];
 }
 function fill(id) {
   const p = $(`#p-${id}`); if (!p) return; const d = PANELS[id].empty || data(id) != null ? data(id) : {}, empty = d == null || Array.isArray(d) && !d.length;
-  const html = empty ? `<div class="none"><p>${PANELS[id].empty}</p></div>` : PANELS[id].body(d); if (p.html !== html) $('.body', p).innerHTML = p.html = html;
+  const html = empty && !(id === 'today' && d) ? `<div class="none"><p>${PANELS[id].empty}</p></div>` : PANELS[id].body(d); if (p.html !== html) $('.body', p).innerHTML = p.html = html;
 }
 function layout(show = true) {
   const [l, r] = wanted(), key = [l, r].join(); if (layout.key !== key) { layout.key = key; $('#left').innerHTML = l.map(shell).join(''); $('#right').innerHTML = r.map(shell).join(''); [...l, ...r].forEach(fill); all('#stage [data-name=home] .panel').forEach(p => sizes.observe(p)); if (show && booted) reveal($('[data-name=home]')); }
@@ -120,7 +124,7 @@ function wires() {
 function clockface() {
   const {x, y, r} = holo.goal; if (!r) return; const big = r > 105, now = minute(), size = big ? 13 / r * 100 : 0;
   const at = (m, q) => { const a = m % 720 / 360 * Math.PI; return `${(Math.sin(a) * q).toFixed(2)} ${(-Math.cos(a) * q).toFixed(2)}`; }, arc = (a, b, q) => `M${at(a, q)}A${q} ${q} 0 ${b - a > 360 ? 1 : 0} 1 ${at(b, q)}`, xy = (m, q) => { const [a, b] = at(m, q).split(' '); return `x="${a}" y="${b}" dy=".36em"`; };
-  const soon = (data('today') || []).map(e => ({...e, m: mins(e.at), end: Math.max(e.to ? mins(e.to) : 0, mins(e.at) + 5)})).filter(e => e.end > now && e.m < now + 690), next = soon.find(e => e.m > now);
+  const soon = (data('today') || []).filter(e => !e.all_day).map(e => ({...e, m: starts(e), end: Math.max(stops(e), starts(e) + 5)})).filter(e => e.end > now && e.m < now + 690), next = soon.find(e => e.m > now);
   let small = '', large = ''; for (let i = 0; i < 60; i++) i % 5 ? small += `M${at(i * 12, 160)}L${at(i * 12, 163)}` : large += `M${at(i * 12, 157)}L${at(i * 12, 164)}`;
   let out = `<path d="${small}" stroke="var(--ice)" stroke-opacity=".5" stroke-width=".7"/><path d="${large}" stroke="var(--ice)" stroke-width="1.3"/>`;
   if (next) out += `<path class="wait" d="${arc(now, next.m, 169)}" stroke-width="3.4" stroke-dasharray=".7 1.9"/>`;
@@ -220,7 +224,7 @@ const SCREENS = {
       ${plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), 'big c5')}
       ${plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a === 'Claude' && bridge && !live.claude?.on ? '<button data-tell="sign_in">Sign in</button>' : 'Working now')}</span></div>`).join(''), 'c7')}
       ${plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), 'c5')}
-      ${bridge ? plain('Keys', line('Talk key', live.keys ? 'Hold Right Option anywhere on your Mac.' : 'macOS hasn’t allowed it yet. Turn on Vector under Input Monitoring.', live.keys ? '<span class="soft">On</span>' : '<button data-tell="open_keys">Open that setting</button>') + line('Stop everything', 'Press Control Escape at any time.', '<span class="soft">Control Escape</span>'), 'c12') : ''}</div></div>`; },
+      ${bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), 'c12') : ''}</div></div>`; },
 };
 function draw(name) { const s = $(`[data-name=${name}]`); if (SCREENS[name]) { s.innerHTML = SCREENS[name](); all('.panel', s).forEach(p => sizes.observe(p)); if (name === 'school') grade(); if (name === 'alerts') all('input', s).forEach(i => i.classList.add('t')); } }
 function redraw(name) { const at = $('.main', $(`[data-name=${name}]`))?.scrollTop, on = document.activeElement?.id; draw(name); all('.panel', $(`[data-name=${name}]`)).forEach(p => { frame(p); p.classList.add('on'); }); const m = $('.main', $(`[data-name=${name}]`)); if (m) m.scrollTop = at || 0; if (on) document.getElementById(on)?.focus(); place(); }
@@ -271,7 +275,7 @@ const FORMS = {
 function choose(key, value) { choices = {...choices, [key]: value}; body.classList.toggle('calm', !!choices.calm); tell('choice', {key, value}); if (key === 'sample') { layout.key = ''; top(); layout(); if (screen !== 'home' && screen !== 'controls') go(screen); } if (screen === 'controls') redraw('controls'); if (choices.calm) { tx = ty = 0; holo.mouse = {x: 0, y: 0}; } }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.go) go(d.go); else if (d.ask) tell('ask', d.ask); else if (d.tell) tell(d.tell, d.value); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
+  if (d.go) go(d.go); else if (d.ask) tell('ask', d.ask); else if ('later' in d) { live.later = true; layout(); } else if (d.tell) tell(d.tell, d.value); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
 });
 document.addEventListener('change', e => { const d = e.target.dataset; if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
 document.addEventListener('input', e => { if (e.target.id === 'score') grade(); });
@@ -316,6 +320,8 @@ const HEAR = {
   progress(part) { ready[part] = true; hints(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },
   caption(text) { if (bridge && text === 'Working it out') step('Working it out'); live.note = text; text === 'Ready' ? rest() : speak(text, undefined, live.secs); live.secs = 0; },
   said(text) { step('Answering out loud'); const t = live.talks.at(-1); if (t) t.say += (t.say ? ' ' : '') + text; fill('talks'); },
+  permissions(list) { live.permissions = list; layout(); if (screen === 'controls') redraw('controls'); },
+  today(d) { live.today = d; const had = layout.key; layout(); if (had === layout.key) fill('today'); clockface(); hints(); },
   mac(d) { live.mac = d; fill('mac'); if (!$('#p-mac')) layout(); }, mode(m) { live.mode = m; }, brain(b) { live.brain = b; top(); }, keys(ok) { live.keys = ok; layout(); if (screen === 'controls') redraw('controls'); },
   choices(c) { const was = choices.sample; choices = {...choices, ...c}; body.classList.toggle('calm', !!choices.calm); top(); if (was !== choices.sample) layout.key = ''; layout(); if (screen === 'controls') redraw('controls'); },
   alerts(a) { alerts = a; if (screen === 'alerts') redraw('alerts'); }, screen: go,

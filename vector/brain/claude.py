@@ -226,7 +226,7 @@ class ClaudeBrain(Brain):
                 log.warning("Claude couldn't answer: %s", (m.result or m.subtype)[:300])
                 await self._close(effort)  # after some errors, the rest of that conversation would fail too
                 raise BrainError(friendly(m.result or ""))
-        line.known.update((messages[-1]["content"], "".join(said).strip()))
+        line.known.update((messages[-1]["content"].partition("\n\n(Notes from this Mac")[0], "".join(said).strip()))
         line.known.update(x["content"] for x in messages[1:])
 
     def _note_limits(self, raw: dict) -> None:

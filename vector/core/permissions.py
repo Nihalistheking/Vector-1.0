@@ -108,6 +108,15 @@ def open_pane(pane: str) -> None:
     A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(PANE + pane))
 
 
+def ask_one(which: str) -> None:
+    """One permission, because you pressed its button. Run it on its own thread."""
+    p = next(p for p in ALL if p.id == which)
+    p.ask(Event())
+    if p.pane or not p.allowed():
+        time.sleep(.6)
+        open_pane(p.pane or {"calendar": "Calendars", "mic": "Microphone"}.get(p.id, p.id.capitalize()))
+
+
 def ask_all(say: Callable[[str], None], changed: Callable[[], None], patience: float = 240) -> list[str]:
     """Goes through everything that isn't allowed yet, and returns what's still missing. Run it on its own thread."""
     for p in (p for p in ALL if not p.pane and not p.allowed()):

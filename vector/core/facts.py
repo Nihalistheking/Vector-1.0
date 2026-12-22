@@ -1,0 +1,24 @@
+"""Gives a brain the notes it needs for a question, and only when the question is about them."""
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+
+_DAY = re.compile(r"\b(today|tonight|tomorrow|this (?:week|weekend|morning|afternoon|evening)|next (?:week|\w+day)|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+                  r"calendar|schedule|agenda|plans?|busy|free|remind(?:er)?s?|events?|appointments?|what s next|up next|coming up|have (?:left|going)|day look)\b", re.I)
+
+
+class Facts:
+    def __init__(self) -> None:
+        self._sources: list[tuple[re.Pattern, str, Callable[[], str]]] = []
+
+    def add(self, about: re.Pattern, name: str, read: Callable[[], str]) -> None:
+        self._sources.append((about, name, read))
+
+    def __call__(self, text: str) -> str:
+        said = re.sub(r"[’']", " ", text)
+        notes = [f"{name}:\n{found}" for about, name, read in self._sources if about.search(said) and (found := read())]
+        return "\n\n(Notes from this Mac, for this question only. Use what's relevant.\n" + "\n\n".join(notes) + ")" if notes else ""
+
+
+ABOUT_YOUR_DAY = _DAY

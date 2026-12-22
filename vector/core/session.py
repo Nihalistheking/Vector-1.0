@@ -31,7 +31,7 @@ You run on this Mac. You remember everything said earlier in this conversation, 
 
 Never claim you did something on the computer when you didn't. If you are unsure of a fact, say so."""
 
-CANT = "open apps, play music, see the screen, read email or calendars, check grades, set reminders or write to files"
+CANT = "open apps, play music, see the screen, read email, check grades or write to files"
 HERE = f"Right now you can only talk. You can't {CANT}, or browse the web. If asked for one of those, say briefly that you can't do it yet."
 CLOUD = f"""You can look things up on the web. Do that whenever something may have changed or you aren't sure, and say a few words first, such as "Let me check."
 
@@ -69,6 +69,7 @@ class Session:
         self.history: list[dict] = []
         for brain in getattr(brains, "brains", {}).values():
             brain.report = lambda step: self.bus.send("step", step)
+        self.facts = None   # given what you said, may add notes a brain needs, such as today's calendar (see core/facts.py)
         self.before = None  # given what you said, may answer it at once with no brain (see core/commands.py)
         self.state = LOADING
         self.last_turn: Turn | None = None
@@ -329,7 +330,8 @@ class Session:
                 self.bus.send("pick", {"label": pick.label, "why": pick.why, "here": not pick.brain.cloud})
                 if pick.notice:
                     say(pick.notice)
-                for piece in pick.brain.reply(self._messages(asked, pick.brain), turn.cancel, pick.effort):
+                notes = self.facts(text) if self.facts else ""
+                for piece in pick.brain.reply(self._messages(asked + notes, pick.brain), turn.cancel, pick.effort):
                     whole.append(piece)
                     yield piece
 

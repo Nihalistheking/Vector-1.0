@@ -106,7 +106,7 @@ def _number(words: list[str]) -> float | None:
 
 
 def _sum(said: str) -> str | None:
-    said = re.sub(r"\bsquare root of ", "root ", said)
+    said = re.sub(r"\b(?:the )?square root of ", "root ", said)
     for words, sign in ((r"(?:percent|per cent|%)\s+of", " /100* "), (r"divided by|over", " / "), (r"multiplied by|times|\bx\b", " * "),
                         (r"plus", " + "), (r"minus", " - "), (r"half of", "0.5 *"), (r"squared", " **2"), (r"cubed", " **3")):
         said = re.sub(words, sign, said)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import signal
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from threading import Thread
 
@@ -17,10 +18,12 @@ from .core import commands, config, instant, permissions
 from .core.alerts import Alerts, words
 from .core.bus import Bus
 from .core.choices import Choices
+from .core.facts import ABOUT_YOUR_DAY, Facts
 from .core.mac import MacStats
 from .core.registry import build
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
+from .hands.day import Day, for_screen, in_words
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
 from .voice.chimes import Chimes
@@ -53,7 +56,7 @@ class VectorApp(F.NSObject):
         self.hud.hear("choices", self.choices.now)
         self.hud.hear("alerts", self.alerts.rules)
         self.chimes, self.stats = Chimes(), MacStats()
-        self.state, self.reading = "loading", None
+        self.state, self.reading, self.permitted = "loading", None, None
 
         self.bus = Bus()
         self.mic, self.player = Microphone(), Player()
@@ -64,6 +67,9 @@ class VectorApp(F.NSObject):
         self.session = Session(s, self.bus, build("ears", s["ears"]), build("voice", s["voice"]), self.brains,
                                self.mic, self.player)
         self.session.before = self.answerAtOnce
+        self.session.facts = Facts()
+        self.session.facts.add(ABOUT_YOUR_DAY, "Calendar and reminders", lambda: in_words(self.day.items, datetime.now()))
+        self.day, self.dayBusy = Day(lambda: AppHelper.callAfter(self.readDay)), False
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
@@ -76,6 +82,10 @@ class VectorApp(F.NSObject):
         self.askPermissions()
         every(1 / 20, self.tick)
         every(2.5, self.readStats)
+        every(6, lambda _: self.hud.showing and self.showPermissions())
+        self.showPermissions()
+        every(60, lambda _: self.readDay())
+        self.readDay()
         every(0.5, lambda _: None)  # lets Control-C work
         every(20, lambda _: self.session.retune())
         F.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
@@ -106,6 +116,18 @@ class VectorApp(F.NSObject):
                                  "window": tight and tight["window"], "resting": bool(cloud and cloud.signed_in and cloud.unavailable_reason())})
 
     @objc.python_method
+    def showPermissions(self) -> None:
+        now = permissions.state()
+        for p in now:
+            if p["id"] == "keys":
+                p["on"] = p["on"] or bool(self.keys.start())  # Accessibility does the same job
+        if now != self.permitted:
+            if self.permitted and any(p["on"] and not q["on"] for p, q in zip(now, self.permitted)):
+                self.readDay()
+            self.permitted = now
+            self.hud.hear("permissions", now)
+
+    @objc.python_method
     def signInToClaude(self) -> None:
         """Claude's own page opens in your browser. Vector never sees your password."""
         def go() -> None:
@@ -129,6 +151,25 @@ class VectorApp(F.NSObject):
         if self.hud.showing and not (self.reading and self.reading.is_alive()):
             self.reading = Thread(target=lambda: AppHelper.callAfter(self.hud.hear, "mac", self.stats.read()), daemon=True)
             self.reading.start()
+
+    @objc.python_method
+    def readDay(self) -> None:
+        if self.dayBusy:
+            return
+        self.dayBusy = True
+
+        def go() -> None:
+            try:
+                first = self.day.items is None
+                items = self.day.refresh()
+                if first and items is not None:
+                    log.info("Read your week: %d events, %d reminders", *(sum(x["kind"] == k for x in items) for k in ("event", "reminder")))
+                AppHelper.callAfter(self.hud.hear, "today", for_screen(items, datetime.now()))
+            except Exception:
+                log.exception("Couldn't read your calendar")
+            finally:
+                self.dayBusy = False
+        Thread(target=go, name="day", daemon=True).start()
 
     @objc.python_method
     def notify(self, who: str, app: str, text: str) -> None:
@@ -162,6 +203,8 @@ class VectorApp(F.NSObject):
             self.notify(str(value["who"])[:60], str(value["app"])[:30], str(value["text"])[:500])
         elif what == "open_keys":
             self.openKeySettings_(None)
+        elif what == "permit" and value in {p.id for p in permissions.ALL}:
+            Thread(target=permissions.ask_one, args=(value,), daemon=True).start()
         elif what == "sign_in" and self.brains.cloud:
             self.signInToClaude()
 
