@@ -176,6 +176,16 @@ input[type=range]{width:100%;height:44px;margin:0}
 .when{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.when label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
 .days{display:flex;gap:4px}.days [aria-pressed=true]{background:rgba(110,215,250,.34);color:var(--hot);box-shadow:inset 0 0 0 1px var(--ice)}.days button{width:40px;padding:0;min-height:44px}
 
+/* The second brain: the map fills the window, and everything else floats over it */
+#mind,#mindtext{position:fixed;inset:0;width:100%;height:100%}#mind{cursor:grab;touch-action:none}#mindtext{pointer-events:none}
+.inmind :is(#dial,#wires,#core){display:none}.inmind #holo{opacity:.95}
+.mindleft{position:absolute;left:28px;top:0;width:252px}.mindright{position:absolute;right:28px;top:0;width:318px;max-height:calc(100% - 78px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--mid) transparent}
+:is(.mindleft,.mindright) .panel>.bg{background:repeating-linear-gradient(0deg,rgba(127,224,255,.026) 0 1px,transparent 1px 4px),linear-gradient(170deg,rgba(24,98,130,.52),rgba(3,20,31,.88) 46%,rgba(6,38,55,.80))}
+.twig{display:flex;align-items:center;gap:9px;min-height:32px}.twig .name{flex:1;min-height:32px;padding:0;text-align:left;background:none;box-shadow:none;clip-path:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.twig .name:hover{text-shadow:0 0 14px var(--ice)}.twig i{height:3px;background:linear-gradient(90deg,var(--mid),var(--ice));opacity:.75}.twig span{min-width:26px;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+.eye{flex:none;width:18px;height:18px;min-height:0;padding:0;border-radius:50%;clip-path:none;background:none;box-shadow:inset 0 0 0 1.5px var(--dim);position:relative}.eye::before{content:"";position:absolute;inset:-7px}.eye[aria-checked=true]{background:radial-gradient(circle,var(--hot) 0 22%,var(--ice) 30%,transparent 66%)}.eye[aria-checked=false]~*{opacity:.45}
+.hit{display:flex;justify-content:space-between;gap:10px;width:100%;min-height:36px;padding:0 8px;background:none;box-shadow:none;clip-path:none;text-align:left}.hit span{font-size:14px;white-space:nowrap}
+.fact{display:flex;flex-direction:column;gap:1px;padding-left:12px;border-left:2px solid var(--line)}.fact span{font-size:14px}.links{margin-top:7px}.links button{min-height:32px;padding:0 10px;font-size:14px}.cut{color:var(--warn);box-shadow:inset 0 0 0 1px rgba(255,177,77,.45)}
+.mindbar{position:absolute;left:300px;right:28px;bottom:0;display:flex;align-items:center;gap:14px}.when2{position:relative;flex:1;max-width:620px}.when2 svg{display:block;width:100%;height:34px;margin-bottom:-14px}.when2 rect{fill:var(--mid);opacity:.55}.when2 input{height:32px}#mindday{min-width:142px;font-size:14px}.zooms{display:flex;gap:4px;margin-left:auto}.zooms button{padding:0 14px}
 /* Alerts that slide in */
 #cards{position:fixed;z-index:6;right:28px;bottom:100px;width:min(360px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px;pointer-events:none}
 .card{position:relative;animation:card .5s cubic-bezier(.2,.9,.2,1)}.card .panel{padding:0}.card .panel>.bg{background:linear-gradient(140deg,rgba(14,74,100,.97),rgba(2,15,22,.97) 60%)}
@@ -215,6 +225,7 @@ input[type=range]{width:100%;height:44px;margin:0}
   .split2{display:flex;flex-direction:column;overflow:visible}.split2 .corebox{height:230px}.split2>.main{overflow:visible;padding:0;-webkit-mask:none;mask:none}.split2>.aside{text-align:center;align-items:center}.split2>.aside .corebox{width:100%}.split2 .words{text-align:center}
   .c4,.c5,.c6,.c7,.c8{grid-column:span 12}#nav{overflow-x:auto;background:linear-gradient(transparent,#02101a 30%);gap:0;scrollbar-width:none}#nav button{flex:none;padding:0 12px;transform:none}#nav svg{display:none}
 }
+@media (max-width:980px){.mindleft{left:16px;right:16px;width:auto}#mindlist{display:none}.mindright{left:16px;right:16px;top:auto;bottom:70px;width:auto;max-height:42vh}.mindbar{position:fixed;left:16px;right:16px;bottom:74px;z-index:3}.when2{min-width:120px}.window [data-name=mind]{height:calc(100vh - 170px)}.zooms,#mindday{display:none}}
 @media (pointer:coarse){.switch,.people button,.hints button{min-height:44px}.switch::after{top:9px;bottom:9px}}
 @media (max-width:600px){#top{height:auto;padding:14px 16px 0}.window #stage{height:auto}.row>:last-child{white-space:normal}.line{flex-wrap:wrap}.line>.do{margin-left:auto}#date{display:none}#nav{justify-content:space-around;padding:0 6px}#nav button{padding:0 5px;font-size:13px}#nav .stop{display:none}#nav [aria-current=true]::before{left:4px;right:4px}.hints button{min-height:36px}.rules select{min-width:138px}h1{font-size:28px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-iteration-count:1!important;transition-duration:.01s!important;transition-delay:0s!important}}

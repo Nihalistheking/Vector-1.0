@@ -212,8 +212,8 @@ function Hologram(canvas, opt = {}) {
   }
   function scene(all, scale) {
     const v = {...all, P: all.P * scale};
-    if (o.floor) { use('floor', {...v, H: [all.horizon, 1.15 + mouse.y * .06, .92 * all.S[0] / all.S[1], 0]}); draw(shapes.grid, gl.LINES); }
-    if (shapes.web) { use('web', {...v, O: [mouse.x, -mouse.y]}); draw(shapes.web, gl.LINES); }
+    if (o.floor && !holo.plain) { use('floor', {...v, H: [all.horizon, 1.15 + mouse.y * .06, .92 * all.S[0] / all.S[1], 0]}); draw(shapes.grid, gl.LINES); }
+    if (shapes.web && !holo.plain) { use('web', {...v, O: [mouse.x, -mouse.y]}); draw(shapes.web, gl.LINES); }
     if (o.dust) { use('dust', {...v, O: [mouse.x, -mouse.y]}); draw(shapes.motes, gl.POINTS); }
     use('glow', v); draw(shapes.quad, gl.TRIANGLE_STRIP);
     use('traces', v); draw(shapes.traces, gl.LINES);
@@ -248,7 +248,7 @@ function Hologram(canvas, opt = {}) {
     for (const r of rings) r.angle += dt * r.speed * pace * (.6 + look[0] * 3.2);
     const radius = here.r * look[5] * (1 + voice * .05), c = clip(here.x, here.y), ink = holo.ink.map((k, i) => k + (holo.warn[i] - k) * look[6]);
     const all = {C: c, S: [radius * ratio / W * 2, radius * ratio / H * 2], R: mat(.32 + mouse.y * .22, turned + mouse.x * .35, 0), T: time, L: voice, X: [shock, Math.max(0, 1 - shock / 6)], F: formed, Q: swirled, W: look[2], N: look[1],
-      P: ratio * Math.max(.75, Math.min(1.5, here.r / 150)), B: look[3], K: ink, A: o.solid, horizon: c[1] * .35 - .12};
+      P: ratio * Math.max(.75, Math.min(1.5, here.r / 150)), B: look[3] * (holo.plain ? Math.max(.2, Math.min(1, here.r / 150)) : 1), K: ink, A: o.solid, horizon: c[1] * .35 - .12};
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.activeTexture(gl.TEXTURE0);
     if (o.bloom) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, small[0].f); gl.viewport(0, 0, small[0].w, small[0].h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); scene(all, .5);

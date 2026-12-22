@@ -25,7 +25,7 @@ const holo = Hologram($('#holo'), {points: phone ? 6000 : 12000, floor: !over, d
   || {at() {}, start() {}, stop() {}, once() {}, mouse: {}, beams: [], goal: {}};  // no WebGL: everything else still works
 const pretend = bridge ? null : Pretend((t, v) => hear(t, v), () => choices, id => focus(id));
 const tell = (what, value) => bridge ? bridge.postMessage(JSON.stringify({what, value})) : pretend.tell(what, value);
-const nav = {home: 'Home', school: 'School', activity: 'Activity', workflow: 'Workflow', alerts: 'Alerts', controls: 'Controls'};
+const nav = {home: 'Home', mind: 'Brain', school: 'School', activity: 'Activity', workflow: 'Workflow', alerts: 'Alerts', controls: 'Controls'};
 let screen = 'home', focused = null, booted = false;
 
 // ---- time
@@ -269,10 +269,46 @@ const SCREENS = {
 };
 function draw(name) { const s = $(`[data-name=${name}]`); if (SCREENS[name]) { s.innerHTML = SCREENS[name](); all('.panel', s).forEach(p => sizes.observe(p)); if (name === 'school') grade(); if (name === 'alerts') all('input', s).forEach(i => i.classList.add('t')); } }
 function redraw(name) { const at = $('.main', $(`[data-name=${name}]`))?.scrollTop, on = document.activeElement?.id; draw(name); all('.panel', $(`[data-name=${name}]`)).forEach(p => { frame(p); p.classList.add('on'); }); const m = $('.main', $(`[data-name=${name}]`)); if (m) m.scrollTop = at || 0; if (on) document.getElementById(on)?.focus(); place(); }
+// ---- the second brain
+let map, mindSeen = null, playing = 0; const mindData = () => live.mind || (sample() ? (SAMPLE.mind ??= makeMind()) : null), dayName = d => new Date((d + .5) * 864e5).toLocaleDateString([], {month: 'long', day: 'numeric', year: 'numeric'});
+const mindRoom = () => innerWidth > 980 ? {left: 296, right: $('.mindright').hidden ? 20 : 352, top: 66, bottom: 150} : {left: 0, right: 0, top: 120, bottom: $('.mindright').hidden ? 170 : 340};
+function openMind() {
+  const d = mindData();
+  map ??= MindMap($('#mind'), $('#mindtext'), {pick: showNote, open: n => tell('mind_open', n.id), view(x, y, s, born) { if (screen === 'mind') { const m = $('.mindleft').hidden; holo.at(x, y, m ? 0 : Math.max(15, Math.min(230, 50 * Math.pow(s, .8))) * born, true); } }});
+  if (!map) { $('.mindleft').innerHTML = plain('Your second brain', '<p class="soft">This Mac can’t draw the map right now, but search and answers still work.</p>'); return; }
+  if (d && d !== mindSeen) { mindSeen = d; map.room(mindRoom()); mindSides(); map.load(d); } else if (!d) mindSides(); map.start();
+}
+function mindSides() {
+  const d = mindData(), left = $('.mindleft'); if (!d) { left.innerHTML = plain('Your second brain', '<div class="none"><p>It’s empty so far. It fills up as you talk, and as Vector reads your Mac while you’re away.</p><button data-toggle="sample">See it full, with made-up notes</button></div>', 'big'); all('.panel', left).forEach(p => { frame(p); p.classList.add('on'); }); $('.mindbar').innerHTML = ''; return; }
+  const count = {}; d.nodes.forEach(n => { if (n.branch) count[n.branch] = (count[n.branch] || 0) + 1; }); const list = Object.entries(count).sort((a, b) => b[1] - a[1]), most = list[0]?.[1] || 1;
+  left.innerHTML = plain('Second brain', `<label class="hush" for="mindfind">Find a note</label><input id="mindfind" placeholder="Find anything" autocomplete="off" spellcheck="false" style="width:100%"><div id="mindfound" hidden></div><div id="mindlist">${list.map(([n, c]) => `<div class="twig"><button class="eye" data-branch="${esc(n)}" role="switch" aria-checked="true" aria-label="Show ${esc(n)}"></button><button class="name" data-hub="${esc(n)}">${esc(n)}</button><i style="width:${(8 + 34 * c / most).toFixed(0)}px"></i><span class="soft">${c}</span></div>`).join('')}</div>${live.mind_reading ? `<p class="soft" style="font-size:14px">${esc(live.mind_reading)}</p>` : ''}`, 'big', `${d.nodes.length - 1} notes`);
+  const days = d.nodes.map(n => n.day).filter(Boolean), lo = Math.min(...days), hi = Math.max(...days), bins = Array(72).fill(0); days.forEach(x => bins[Math.min(71, (x - lo) / (hi - lo + 1) * 72 | 0)]++); const top = Math.max(...bins);
+  $('.mindbar').innerHTML = `<button id="mindplay" aria-label="Watch it grow">Watch it grow</button><div class="when2"><svg viewBox="0 0 720 34" preserveAspectRatio="none" aria-hidden="true">${bins.map((b, i) => `<rect x="${i * 10 + 1}" y="${(34 - 32 * Math.sqrt(b / top)).toFixed(1)}" width="7" height="${(32 * Math.sqrt(b / top)).toFixed(1)}"/>`).join('')}</svg><input type="range" id="mindwhen" min="${lo}" max="${hi}" value="${hi}" aria-label="Go back in time"></div><span id="mindday" class="soft">All of it</span><div class="zooms"><button data-zoom=".67" aria-label="Zoom out">−</button><button data-zoom="1.5" aria-label="Zoom in">+</button><button data-zoom="0">Fit</button></div>`;
+  all('.panel', left).forEach(p => { sizes.observe(p); frame(p); p.classList.add('on'); });
+}
+function mindTime(day) { const r = $('#mindwhen'); if (!r || !map) return; r.value = day; const end = +day >= +r.max; map.until(end ? Infinity : +day); $('#mindday').textContent = end ? 'All of it' : dayName(+day); }
+function mindGrow() { const r = $('#mindwhen'), lo = +r.min, hi = +r.max, t0 = performance.now(), id = ++playing; map.pick(-1); map.fit(); (function tick() { if (id !== playing || screen !== 'mind') return; const k = Math.min(1, (performance.now() - t0) / 9000); mindTime(k === 1 ? hi : Math.floor(lo + (hi - lo) * k * k * (3 - 2 * k))); if (k < 1) requestAnimationFrame(tick); })(); }
+function mindFind(q) {
+  const box = $('#mindfound'), list = map?.find(q) || []; box.hidden = !q.trim(); $('#mindlist').hidden = !!q.trim(); map?.mark(q.trim() ? list.map(n => n.i) : null); if (!q.trim()) return;
+  box.innerHTML = list.length ? list.slice(0, 9).map(n => `<button class="hit" data-note="${n.i}">${esc(n.name)}<span class="soft">${esc(n.branch)}</span></button>`).join('') : '<p class="soft">Nothing by that name yet.</p>'; if (bridge && q.trim().length > 2) tell('mind_search', q.trim());
+}
+// The note you picked: what Vector knows, where it came from, and what it's linked to
+function showNote(n) {
+  const right = $('.mindright'); right.hidden = !n; map?.room(mindRoom()); if (!n) { right.innerHTML = ''; return; } if (bridge && !choices.sample) tell('mind_note', n.id); else fillNote(n, pretendNote(n));
+}
+const pretendNote = n => ({about: n.kind === 'branch' ? `Everything about ${n.name.toLowerCase()}, in one place.` : n.kind === 'person' ? `${n.name.split(',')[0]} comes up most with ${map.near(n.i).map(j => map.nodes[j].name).filter(x => x !== n.name).slice(0, 2).join(' and ')}.` : `A made-up note about ${n.name.toLowerCase()}, so you can see how one looks.`, facts: ['You talked about this last week.', 'It came up in a file in Documents.', 'There’s something due about it soon.', 'You said you want to come back to it.'].slice(0, 1 + n.facts % 4).map((text, i) => ({text, when: dayName(n.day - i * 9), from: ['said', 'mac', 'school', 'said'][i]}))});
+const FROM = {said: 'You told Vector', mac: 'A file on this Mac', texts: 'Texts', mail: 'Email', calendar: 'Calendar', school: 'School', web: 'The web', drive: 'Google Drive'};
+function fillNote(n, d) {
+  const right = $('.mindright'); if (!d || map?.picked !== n.i) return; const near = map.near(n.i).map(j => map.nodes[j]).filter(x => x.i).sort((a, b) => a.level - b.level || b.deg - a.deg);
+  right.innerHTML = plain(esc(n.name), `<p>${esc(d.about || 'Nothing written down yet.')}</p>${(d.facts || []).slice(0, 12).map(f => `<div class="fact">${esc(f.text)}<span class="soft">${esc(FROM[f.from] || f.from || '')}${f.when ? `, ${esc(f.when)}` : ''}</span></div>`).join('')}${near.length ? `<div><span class="soft" style="font-size:14px">Linked to</span><div class="chips links">${near.slice(0, 14).map(x => `<button data-note="${x.i}">${esc(x.name)}</button>`).join('')}${near.length > 14 ? `<span class="soft">and ${near.length - 14} more</span>` : ''}</div></div>` : ''}<div class="chips"><button data-mindask="${esc(n.name)}">Ask about it</button><button data-tell="mind_open" data-value="${esc(n.id)}">Open</button>${n.kind === 'me' ? '' : `<button class="cut" data-prune="${esc(n.id)}">Prune</button>`}</div>`, 'big', esc(n.branch === n.name ? 'Branch' : n.branch));
+  all('.panel', right).forEach(p => { sizes.observe(p); frame(p); p.classList.add('on'); });
+}
+
 function go(name) {
   if (!nav[name]) return; screen = name; clearTimeout(run.timer); run.id = (run.id | 0) + 1; draw(name);
   all('.screen').forEach(s => s.hidden = s.dataset.name !== name); all('#nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === name)); scrollTo(0, 0);
-  place(); reveal($(`[data-name=${name}]`), 90); if (name === 'home') { speak(live.note || '', live.note && live.talks.at(-1)?.you || ''); rest(); } else speak('', ''); if (name === 'workflow') setTimeout(() => screen === 'workflow' && run(2), still ? 0 : 900);
+  body.classList.toggle('inmind', name === 'mind'); holo.plain = name === 'mind'; if (name === 'mind') openMind(); else map?.stop();
+  place(); if (name !== 'mind') reveal($(`[data-name=${name}]`), 90); if (name === 'home') { speak(live.note || '', live.note && live.talks.at(-1)?.you || ''); rest(); } else speak('', ''); if (name === 'workflow') setTimeout(() => screen === 'workflow' && run(2), still ? 0 : 900);
 }
 function grade() {
   const input = $('#score'), p = picked(); if (!input || !p) return; const v = guess.score = +input.value, l = gradeLine(p.c, p.k, guess.worth), r = l.start + l.each * 100 * v / guess.worth, above = [...LETTERS].reverse().find(([n]) => r < n - 1e-9), was = letter(p.c.now), is = letter(r);
@@ -329,7 +365,8 @@ document.addEventListener('keydown', e => {
   if (!typing && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) box.focus(); else if (e.target === box && e.key === 'ArrowUp' && asked && !box.value) { e.preventDefault(); box.value = asked; box.setSelectionRange(asked.length, asked.length); }
 });
 document.addEventListener('change', e => { const d = e.target.dataset; if (d.if) { const n = Math.round(+e.target.value); if (d.if === 'worth') { const to = n >= 1 && n <= 1000 ? n : 100; guess.score = Math.round(guess.score * to / guess.worth); guess.worth = to; } else { guess[d.if] = n; if (d.if === 'at') guess.kind = null; } redraw('school'); grade(); return; } if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
-document.addEventListener('input', e => { if (e.target.id === 'score') grade(); });
+document.addEventListener('input', e => { if (e.target.id === 'score') grade(); if (e.target.id === 'mindfind') mindFind(e.target.value); if (e.target.id === 'mindwhen') { playing++; mindTime(e.target.value); } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || screen !== 'mind') return; const d = b.dataset; if (d.note) map.pick(+d.note); if (d.hub) map.pick(map.nodes.findIndex(n => n.kind === 'branch' && n.name === d.hub)); if (d.branch) { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); map.hide(new Set(all('.eye', $('.mindleft')).filter(x => x.getAttribute('aria-checked') !== 'true').map(x => x.dataset.branch))); } if (d.zoom) +d.zoom ? map.zoom(+d.zoom) : (map.pick(-1), map.fit()); if (b.id === 'mindplay') mindGrow(); if (d.mindask) { go('home'); const box = $('#ask'); box.value = `What do you know about ${d.mindask}?`; box.focus(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.act === 'person') { e.preventDefault(); act(e.target, e.target.value); } });
 document.addEventListener('submit', e => { e.preventDefault(); const kind = e.target.dataset.form; if (kind) return FORMS[kind](e.target); const i = $('input', e.target), v = i.value.trim(); if (v) { asked = v; i.value = ''; tell('ask', v); } });
 let holding = false; const hold = on => { if (on !== holding) { holding = on; tell('talk', on); } }, core = $('#core');
@@ -375,6 +412,8 @@ const HEAR = {
     if (!t.ask) setTimeout(() => { r.remove(); line.remove(); }, 1500);
   },
   did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
+  mind(d) { live.mind = d; if (screen === 'mind') openMind(); },
+  mind_note(d) { const n = map?.nodes.find(x => x.id === d.id); if (n) fillNote(n, d); },
   school(d) { live.school = d; layout(); fill('school'); if (screen === 'school') redraw('school'); },
   school_says(d) { live.school_says = d; layout(); fill('setup'); if (screen === 'school') redraw('school'); },
   messages(list) { live.messages = list; layout(); fill('messages'); },

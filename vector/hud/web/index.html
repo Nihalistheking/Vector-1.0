@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Vector</title>
-<meta name="claude:search" content="A working preview of Vector, a personal Mac voice assistant with a Jarvis-style holographic interface. A glowing particle sphere sits inside a clock ring that shows the next twelve hours, and panels curve around it like a helmet visor. Hold the sphere or pick a question to watch it answer, follow a request through the workflow, try what-if grades, and edit who can interrupt you. Ice blue on near black, filled with a sample school day.">
+<meta name="claude:search" content="A working preview of Vector, a personal Mac voice assistant with a Jarvis-style holographic interface. A glowing particle sphere sits inside a clock ring that shows the next twelve hours, and panels curve around it like a helmet visor. Hold the sphere or pick a question to watch it answer, follow a request through the workflow, fly through a second brain of linked notes, try what-if grades, and edit who can interrupt you. Ice blue on near black, filled with a sample school day.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="hud.css">
 </head>
@@ -35,6 +35,10 @@
     </div>
     <div class="side right" id="right"></div>
   </section>
+  <section class="screen" data-name="mind" aria-label="Second brain" hidden>
+    <canvas id="mind" aria-label="A map of your second brain. Use the search box to find a note."></canvas><canvas id="mindtext" aria-hidden="true"></canvas>
+    <div class="mindleft"></div><div class="mindright" aria-live="polite" hidden></div><div class="mindbar"></div>
+  </section>
   <section class="screen split2" data-name="school" aria-label="School" hidden></section>
   <section class="screen split2" data-name="activity" aria-label="Activity" hidden></section>
   <section class="screen split2" data-name="workflow" aria-label="Workflow" hidden></section>
@@ -47,6 +51,7 @@
 <div id="cards" aria-live="polite"></div>
 
 <script src="core.js"></script>
+<script src="mind.js"></script>
 <script src="sample.js"></script>
 <script src="hud.js"></script>
 </body>
