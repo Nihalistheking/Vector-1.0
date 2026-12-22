@@ -19,6 +19,7 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Your day | "What's next?" "Remind me to start SAT prep at nine" "Set a timer for ten minutes" "Brief me" |
 | Your Mac | "Open Spotify" "Turn it up" "Dark mode" "Tidy my Downloads folder" "What's on my screen?" |
 | Anything on your Mac | "Export this as a PDF" "Put Chrome on the left half" "Which tabs do I have open?" "Turn Wi-Fi off" "Find my note about the lab" "Run my homework shortcut" |
+| A call | "Let's talk" starts a hands-free call on your Mac, and "goodbye" ends it. You talk back and forth without its name |
 | Files | "Find my essay on Rome" "Make a study guide from my chapter 9 notes" "Undo that". You can also drop a file on the window |
 | Google | "Any new emails?" "Save that as a Google Doc" |
 | Texts | "Any new texts?" "Text Mom I'm on my way" (it always asks before sending) |
@@ -54,6 +55,20 @@ say "clear the screen".
   it learns can change the safety rules.
 
 Each of these is a folder in `vector/parts`. `vector/parts/README.md` says how they plug in.
+
+## Texting and calling, from your Mac or your phone
+
+- **On your Mac:** the Chat page answers in writing, without a sound. Call, on the Home or Chat page or in the menu bar, starts a hands-free call.
+- **On your phone:** a page of Vector's own that you add to your home screen, with the same chat, the same cards and a Call button. Your Mac has to be
+  on, awake and running Vector. It stays awake by itself while it's plugged in, unless you turn that off, and closing the lid still puts it to sleep.
+- **Setting it up, once:** Controls, Your phone, Set it up. Get Tailscale (free) on the Mac and the phone, sign in to both with the same account, press
+  Connect, then point the phone's camera at the code.
+- **Who can reach it:** only devices in your own Tailscale account, encrypted all the way, and only after typing the six-number code. It's never on the
+  open internet. The Mac is renamed "vector" in Tailscale first, because names with a web address go on a public list. Remove all phones in Controls
+  if you ever lose one.
+- **Questions follow you.** If you last spoke to Vector from your phone, that's where it asks before sending or deleting. No answer means no.
+- **On a call,** only "stop" or its name cuts it off, and it hangs up after two silent minutes.
+- **Not yet:** it can't make your phone buzz, so open the page to see an answer that took a while.
 
 ## Other Google accounts
 
@@ -123,6 +138,7 @@ the keys. Restart Vector after changing it.
 | Brain | `vector/brain` | Qwen4 35B, Claude, and `picker.py`, which chooses between them |
 | Hands | `vector/hands` | Everything it can do, behind the safety check |
 | Mind | `vector/mind` | Your second brain: notes, search, reading, pruning and the map |
+| Phone | `vector/phone` | The chat, calls, the page your phone opens (`web`), pairing, and the private link |
 | Keys | `vector/keys` | Talk and stop keys |
 | Screen | `vector/hud` | The orb, the pop-ups over your screen (`cards.py` picks them) and the app window |
 | Core | `vector/core` | The conversation, commands, alerts, routines and memory |

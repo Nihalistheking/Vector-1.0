@@ -152,7 +152,7 @@ $('#pair').addEventListener('submit', async e => {
 function fit() {
   const v = window.visualViewport, high = v?.height ?? innerHeight, top = v?.offsetTop ?? 0, typing = innerHeight - high > 140, wide = innerWidth, follow = near(); root.style.setProperty('--high', `${high}px`); root.style.setProperty('--top', `${top}px`); body.classList.toggle('typing', typing);
   const notch = parseFloat(getComputedStyle(app).paddingTop) || 0;
-  if (call) { const card = $('#shown').childElementCount, r = Math.min(wide * (card ? .17 : .29), high * (card ? .1 : .17), 170), y = notch + high * (card ? .19 : .30); root.style.setProperty('--under', `${Math.round(Math.min(y + r * 2.42, high * .64) - notch - 50)}px`); holo.at(wide / 2, y, r); }
+  if (call) { const card = $('#shown').childElementCount, r = Math.min(wide * (card ? .17 : .29), high * (card ? .1 : .17), 170), y = notch + Math.max(high * (card ? .19 : .30), 52 + r * 1.5); root.style.setProperty('--under', `${Math.round(Math.min(y + r * 2.42, high * .64) - notch - 50)}px`); holo.at(wide / 2, y, r); }
   else if (!door.hidden) holo.at(wide / 2, top + high * (typing ? .2 : .3), Math.min(wide * .24, high * .13, 130));
   else { const small = typing || high < 560; root.style.setProperty('--sky', small ? '4px' : '126px'); body.classList.toggle('small', small); small ? holo.at(wide / 2, top + notch + 34, 20) : holo.at(wide / 2, top + notch + 108, 52); if (follow) down(); }
 }
