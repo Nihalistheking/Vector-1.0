@@ -1,0 +1,1 @@
+{"name": "Vector", "short_name": "Vector", "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait", "background_color": "#03131d", "theme_color": "#03131d", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]}

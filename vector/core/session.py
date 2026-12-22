@@ -86,6 +86,8 @@ class Session:
     _held: Turn | None = None
     gap = 3.0         # seconds between looks for a quiet moment to announce something
     woken = False     # it's listening because it heard its name, not because you're holding a key
+    hands_free = False  # you're on a call, where stopping to think mustn't lose the first half of what you said
+    _unanswered = ""  # what you've said on a call, until Vector starts to answer
 
     def __init__(self, settings: dict, bus: Bus, ears, voice, brains, mic, player) -> None:
         self.bus, self.ears, self.voice, self.brains, self.mic, self.player = bus, ears, voice, brains, mic, player
@@ -139,6 +141,7 @@ class Session:
 
     def stop(self) -> None:
         """Skips the queue, so stopping never waits for anything."""
+        self._unanswered = ""
         self._interrupt()
         self._jobs.put(self._stopped)
 
@@ -337,6 +340,7 @@ class Session:
             if current:
                 self._turn = None
         if current:
+            self._unanswered = ""
             self.player.close()
             self._set(IDLE)
             self.bus.send("turn_done", turn)
@@ -448,8 +452,10 @@ class Session:
             if turn.cancel.is_set():
                 return
             if not text:
-                problem = "I didn't catch that."
+                problem = None if self.hands_free else "I didn't catch that."
                 return
+            if self.hands_free and audio is not None:
+                text = self._unanswered = f"{self._unanswered} {text}".strip()
             log.info("You: %s", text)
             self.bus.send("heard", text)
             at_once = self.before(text) if self.before else None
@@ -533,6 +539,7 @@ class Session:
             def begin(words=words) -> None:
                 turn.mark("speaking")
                 if words not in self._fillers:
+                    self._unanswered = ""
                     turn.mark("answering")
                     if said is not None:
                         said.append(words)

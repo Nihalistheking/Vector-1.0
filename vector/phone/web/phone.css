@@ -1,0 +1,56 @@
+/* Vector on your phone. The same light and colors as on the Mac, with the sphere above your chat. */
+:root{--ice:#7fe0ff;--hot:#f2fcff;--soft:#a8d2e1;--mid:#3fb2dc;--warn:#ffb14d;--line:rgba(127,224,255,.34);--ink:#e4f6fc;--cut:polygon(11px 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%,0 11px);color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{height:100%;background:#03131d;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{position:fixed;inset:0;margin:0;overflow:hidden;color:var(--ink);background:radial-gradient(130% 60% at 50% 19%,#0b3a52 0,#062231 40%,#020e16 76%,#01060a 100%);font:17px/1.42 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+#holo{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+h1,h2,p{margin:0;font-weight:400}
+h1{font-size:25px;line-height:1.1;font-weight:300;font-stretch:expanded;color:var(--hot)}
+a{color:var(--ice);text-underline-offset:3px;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--ice);outline-offset:3px}
+button{font:inherit;color:var(--hot);min-height:46px;padding:0 18px;border:0;background:rgba(127,224,255,.16);box-shadow:inset 0 0 0 1px var(--line);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button.main{background:rgba(96,205,245,.34)}button:active{background:rgba(127,224,255,.52)}button:disabled{opacity:.45}
+
+/* It fills whatever the keyboard leaves */
+#app{position:fixed;left:0;right:0;top:var(--top,0px);height:var(--high,100%);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:12px 18px 0}
+#how{margin-top:3px;font-size:15px;color:var(--soft)}#how.off{color:var(--warn)}
+#chat{flex:1 1 0;margin-top:var(--sky,132px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;-webkit-mask:linear-gradient(transparent,#000 26px);mask:linear-gradient(transparent,#000 26px);outline-offset:-3px}
+#thread{min-height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:32px 18px 10px}
+.you,.vector{white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.you{align-self:flex-end;max-width:84%;padding:9px 15px 10px;background:linear-gradient(150deg,rgba(86,205,248,.36),rgba(52,160,205,.24));clip-path:var(--cut);color:var(--hot)}
+.vector{align-self:flex-start;max-width:96%;padding:2px 0 4px}
+.when{align-self:center;margin:12px 0 2px;font-size:14px;color:var(--soft)}
+.hello{color:var(--soft);display:grid;gap:12px;justify-items:start}.hello button{min-height:44px;color:var(--ink);text-align:left}
+
+/* The same cards as on the Mac */
+.card{position:relative;align-self:stretch;margin:4px 0;padding:15px 17px 17px}
+.card::before,.card::after{content:"";position:absolute;inset:0;z-index:-2;clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px);background:linear-gradient(140deg,var(--ice),rgba(127,224,255,.30) 30%,rgba(127,224,255,.42))}
+.card::after{inset:1px;z-index:-1;background:repeating-linear-gradient(0deg,rgba(127,224,255,.035) 0 1px,transparent 1px 4px),linear-gradient(152deg,#125876,#031621 50%,#052638)}
+.card{isolation:isolate}.card>.in{display:grid;gap:11px}
+.card.warn{--ice:#ffc173;--hot:#fff3e2;--line:rgba(255,193,115,.42)}.card.warn::before{background:#ffc173}.card.warn::after{background:linear-gradient(152deg,#744410,#1e1105 50%,#3c2308)}
+.card button{min-height:46px}.card .row{padding:10px 0}
+#waiting{flex:none;padding:0 18px}#waiting .card{margin-bottom:8px}.answer{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+#compose{flex:none;display:flex;align-items:flex-end;gap:9px;padding:8px 14px calc(8px + env(safe-area-inset-bottom))}
+.typing #compose{padding-bottom:8px}
+textarea,input{font:inherit;color:var(--hot);background:rgba(1,12,18,.72);border:1px solid var(--line);border-radius:0;-webkit-appearance:none;appearance:none}
+textarea{flex:1;min-height:46px;max-height:138px;padding:10px 14px;resize:none;display:block}
+textarea::placeholder,input::placeholder{color:#8fbccd}textarea:focus-visible,input:focus-visible{outline-offset:0}
+
+/* On a call */
+#calling{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) 22px calc(env(safe-area-inset-bottom) + 26px);text-align:center;background:radial-gradient(110% 60% at 50% 34%,#0d4663 0,#07283a 42%,#020f18 76%,#01060a 100%)}
+#long{color:var(--soft);font-size:17px;font-variant-numeric:tabular-nums}
+.words{flex:1;display:flex;flex-direction:column;justify-content:flex-start;gap:10px;margin-top:var(--under,58vh);overflow-y:auto;overscroll-behavior:contain}
+#heard{color:var(--soft)}#says{font-size:23px;line-height:1.3;font-weight:300;color:var(--hot);text-wrap:balance}#shown{text-align:left}
+.bar{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:16px}.bar button{min-height:58px;font-size:18px}
+#mute[aria-pressed=true]{background:var(--hot);color:#03202e}#end{background:#b8481f;box-shadow:none;color:#fff}#end:active{background:#d65c2e}
+
+/* Pairing */
+#door{position:fixed;left:0;right:0;bottom:0;top:var(--top,0px);height:var(--high,100%);display:flex;flex-direction:column;justify-content:flex-end;padding:0 24px calc(env(safe-area-inset-bottom) + 34px);color:var(--soft)}
+#door>*{display:grid;gap:14px;justify-items:start}#door h2{font-size:27px;line-height:1.16;font-weight:300;color:var(--hot);display:block;min-height:0}
+#door ol{color:var(--ink)}.code{display:flex;gap:10px;width:100%}
+.code input{flex:1;height:58px;padding:0 16px;font-size:29px;letter-spacing:.2em;font-variant-numeric:tabular-nums;font-weight:300}.code button{min-height:58px;padding:0 24px}#wrong{color:var(--warn);min-height:24px}
+@media (min-width:700px){#thread,#waiting,#compose{width:min(720px,100%);margin-inline:auto}#door{align-items:center}#door>*{width:420px}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important;transition-duration:.01s!important}}

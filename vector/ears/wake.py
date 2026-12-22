@@ -28,6 +28,7 @@ log = logging.getLogger("vector.wake")
 FRAME = 512                       # 32 thousandths of a second
 PER_SECOND = SAMPLE_RATE / FRAME
 NAME = re.compile(r"^\W*(?:(?:hey|hi|high|hello|yo|ok|okay|a|hay|good morning|good evening)\W+)?(?:vector|victor|vectors|vecter|vektor|vector's)\b[\s,.!?]*", re.I)
+NOTHING = re.compile(r"^\W*(?:u+[hm]+|h?m+|mm+[\s-]?h?m+|e+r+m*|ah+|oh)?\W*$", re.I)  # sounds people make, which aren't requests
 CALLED = re.compile(r"^\W*(?:hey|hi|high|hello|yo|ok|okay|hay)\W+(?:vector|victor|vectors|vecter|vektor)\b", re.I)
 
 
@@ -57,6 +58,10 @@ class Wake:
 
     With a `player`, you can also cut in while Vector is `speaking`: its name works as always, and "stop" calls `stopped`.
     """
+    call = False                  # on a hands-free call, everything you say is for Vector, with no need for its name
+    ALONE = 120                   # seconds of nothing before it hangs up, so a call you forgot doesn't keep listening
+    hung_up = staticmethod(lambda: None)
+
     def __init__(self, ears, woke: Callable[[], None], asked: Callable[[np.ndarray], None], gave_up: Callable[[], None] = lambda: None, busy: Callable[[], bool] = lambda: False,
                  speaking: Callable[[], bool] = lambda: False, stopped: Callable[[], None] = lambda: None, player=None) -> None:
         self._ears, self._woke, self._asked, self._gave_up, self._busy = ears, woke, asked, gave_up, busy
@@ -86,9 +91,9 @@ class Wake:
 
     def _start_over(self) -> None:
         self._mode = "quiet"      # quiet, checking, ignoring, taking or waiting
-        self._recent: deque = deque(maxlen=10)
+        self._recent: deque = deque(maxlen=16 if self.call else 10)
         self._kept: list[np.ndarray] = []
-        self._loud = self._silent = self._waited = 0
+        self._loud = self._silent = self._waited = self._alone = 0
         self._after_cut_in = False
 
     # The microphone
@@ -209,7 +214,15 @@ class Wake:
 
     def _quiet(self, frame) -> None:
         self._recent.append(frame)
-        if self._loud >= 3:
+        if self.call:
+            self._alone = 0 if self._loud else self._alone + 1
+            if self._loud >= 9:  # a moment longer than usual, so a cough isn't taken for a request
+                self._mode, self._kept = "taking", list(self._recent)
+                self._woke()
+            elif self._alone > self.ALONE * PER_SECOND:
+                self._alone = 0
+                self.hung_up()
+        elif self._loud >= 3:
             self._mode, self._kept = "checking", list(self._recent)
 
     def _checking(self, frame) -> None:
@@ -233,9 +246,12 @@ class Wake:
             if self._after_cut_in and STOP.search(said):  # "Vector, stop"
                 self._start_over()
                 self._stopped()
-            elif NAME.sub("", said).strip():
+            elif NAME.sub("", said).strip() and not (self.call and NOTHING.match(said)):
                 self._start_over()
                 self._asked(sound)
+            elif self.call and not NAME.match(said):  # just a noise, so carry on as before
+                self._start_over()
+                self._gave_up()
             else:  # only the name so far, so wait for the rest
                 self._mode, self._kept, self._waited, self._loud = "waiting", [], 0, 0
 

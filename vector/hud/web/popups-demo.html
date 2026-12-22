@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vector's pop-ups</title>
 <link rel="stylesheet" href="popups.css">
+<link rel="stylesheet" href="cards.css">
 <style>
 html{background:#c3d0da}body{background:linear-gradient(165deg,#e4ebf0,#bccad5 55%,#8fa5b5)}
 .paper{position:fixed;left:clamp(16px,6vw,110px);top:112px;width:min(840px,calc(100vw - 32px));height:min(620px,calc(100vh - 220px));background:#fff;border-radius:11px;box-shadow:0 26px 70px rgba(14,38,54,.34);color:#1d2a33;font:18px/1.7 Georgia,serif;padding:54px 7% 30px;overflow:hidden}
@@ -19,6 +20,7 @@ nav{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px;padd
 <canvas id="holo" aria-hidden="true"></canvas>
 <svg id="beams" aria-hidden="true"></svg><main id="room" aria-live="polite"></main>
 <script src="core.js"></script>
+<script src="cards.js"></script>
 <script src="popups.js"></script>
 <script>
 'use strict';

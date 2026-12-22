@@ -140,7 +140,10 @@ def test_stop_ends_the_coding_helper(monkeypatch):
         try: await asyncio.sleep(30)
         except asyncio.CancelledError: ended.set(); raise
     monkeypatch.setattr(c, "_code", code); Thread(target=lambda: got.append(c.workshop(Path("."), "x"))).start(); assert started.wait(2)
-    c._run(c._interrupt("medium")).result(2); assert ended.wait(2)
+    from types import SimpleNamespace as Bag
+    busy, waiting, stopped = Event(), Event(), []; gate = _Gate(); gate.cancel = busy; c._lines["medium"] = Bag(gate=gate, client=Bag(interrupt=lambda: stopped.append(1) or asyncio.sleep(0)))
+    c._run(c._interrupt("medium", waiting)).result(2); assert not ended.is_set() and not stopped, "stopping something still in the queue leaves the one being answered alone"
+    c._run(c._interrupt("medium", busy)).result(2); assert ended.wait(2) and stopped; c._lines.clear()
     end = time.monotonic() + 2
     while not got and time.monotonic() < end: time.sleep(.01)
     assert "stopped" in got[0]; gate = _Gate(); assert not gate.shut(); gate.cancel = Event(); assert not gate.shut(); gate.cancel.set(); assert gate.shut(); c.stop()

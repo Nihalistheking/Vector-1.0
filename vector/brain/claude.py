@@ -379,12 +379,15 @@ class ClaudeBrain(Brain):
                 yield piece
         finally:
             if not finished and not task.done():
-                self._run(self._interrupt(effort))
+                self._run(self._interrupt(effort, cancel))
 
-    async def _interrupt(self, effort: str) -> None:
+    async def _interrupt(self, effort: str, cancel: Event) -> None:
+        line = self._lines.get(effort)
+        if line and line.gate.cancel is not cancel:
+            return  # it was still waiting its turn, and what's being answered now is something else
         if self._building:
             self._building.cancel()
-        if line := self._lines.get(effort):
+        if line:
             try:
                 await line.client.interrupt()
             except Exception:
@@ -394,6 +397,8 @@ class ClaudeBrain(Brain):
         try:
             line = await self._line(messages[0]["content"], effort)
             async with line.busy:
+                if cancel.is_set():
+                    return
                 line.gate.cancel = cancel
                 await self._ask(line, messages, effort, out)
         except BrainError as e:

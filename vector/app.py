@@ -52,13 +52,18 @@ from .mind.reader import Reader
 from .mind.recall import recall
 from .mind.takeout import Takeout, fits as is_takeout
 from .mind.sources import MacFiles, YourCalendar, YourTalks, YourTexts
+from .phone import link
+from .phone.link import GET_IT as GET_TAILSCALE
+from .phone.setup import Phone
+from .phone.talk import BYE, RULE as BY_TEXT, Chat
 from .keys.hotkeys import Hotkeys
 from .keys.logic import KeyLogic
 from .voice.chimes import Chimes
 from .voice.player import Player
 
 log = logging.getLogger("vector")
-SCREENS = ("Home", "School", "Activity", "Workflow", "Alerts", "Controls")
+SCREENS = ("Home", "Chat", "School", "Activity", "Workflow", "Alerts", "Controls")
+PHONE_BUTTONS = ("set_up", "get", "open", "connect", "help", "code", "forget", "off")
 KEY_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
 
 
@@ -156,7 +161,12 @@ class VectorApp(F.NSObject):
         if care := self.parts.get("care"):
             care.join(self)
         self.google = GoogleAccounts(self.hands.browser, config.DATA / "browser")
-        self.partTools, self.partRules = [*self.hands.extra, *control.tools(self.hands)], (*self.session.rules, control.RULE)
+        self.partTools, self.partRules = [*self.hands.extra, *control.tools(self.hands)], (*self.session.rules, control.RULE, BY_TEXT)
+        self.chat = Chat(self)
+        self.chat.on_mac = lambda what, value: AppHelper.callAfter(self.hud.hear, "chat", [what, value])
+        self.approvals.elsewhere = self.chat.where_to_ask
+        self.phone = Phone(self.chat, config.DATA, lambda state: AppHelper.callAfter(self.hud.hear, "phone", state), lambda: self.choices.now["phone_awake"])
+        self.wake.hung_up = lambda: AppHelper.callAfter(self.setCall, False, "I hung up, because it went quiet.")
         self.showGoogle()
         self.loadPlugins()
         self.mailSeen: set[str] | None = None
@@ -164,9 +174,11 @@ class VectorApp(F.NSObject):
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
         self.bus.on("caption", lambda text: setattr(self, "lastSaid", text or self.lastSaid))
         self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
-        for topic in ("caption", "heard", "said", "voice", "pick", "step", "progress", "mode"):
+        for topic in ("caption", "heard", "said", "voice", "pick", "progress", "mode"):
             self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
+        self.bus.on("step", self.stepped)
         self.bus.on("heard", lambda text: AppHelper.callAfter(self.popFor, text))
+        self.bus.on("heard", lambda _: "heard" in self.session.last_turn.marks and self.chat.spoke("voice"))
         self.bus.on("card", lambda text: (card := cards.clean(text)) and AppHelper.callAfter(self.hud.pop, card))
         self.keys = Hotkeys(self.keyLogic())
         self.makeMenuBar()
@@ -210,7 +222,9 @@ class VectorApp(F.NSObject):
     def changed(self, state: str) -> None:
         before, self.state = self.state, state
         self.hud.hear("state", state)
-        if state == LISTENING or state == "stopped":
+        if self.wake.call and state in (LISTENING, "thinking"):
+            pass  # on a call you talk back and forth, so there's no chime each time
+        elif state == LISTENING or state == "stopped":
             self.chime("listen" if state == LISTENING else "stop")
         elif state == "thinking" and before == LISTENING:
             self.chime("heard")
@@ -219,11 +233,13 @@ class VectorApp(F.NSObject):
             self.showClaude()
             self.setWake()
             Thread(target=self.startParts, name="parts", daemon=True).start()
+            if self.choices.now["phone"]:
+                Thread(target=self.phone.set_up, daemon=True).start()
             Thread(target=startup.first_time, args=(self.choices.now["at_login"],), daemon=True).start()  # on its own, so whatever macOS says, Vector still talks
             if not self.byTheMac:  # when the Mac opens it, it waits quietly for you
                 hour, name = datetime.now().hour, f", {self.choices.call_you}" if self.choices.call_you else ""
                 self.session.announce(f"Good {'morning' if 4 < hour < 12 else 'afternoon' if 11 < hour < 18 else 'evening'}{name}. I'm ready when you are.")
-        elif state == "idle" and before == SPEAKING and self.lastSaid.rstrip().endswith("?") and "released" in self.session.last_turn.marks:
+        elif state == "idle" and before == SPEAKING and not self.wake.call and self.lastSaid.rstrip().endswith("?") and "released" in self.session.last_turn.marks:
             self.wake.listen_now()  # it asked you something, rather than reading out someone's text
 
     @objc.python_method
@@ -237,7 +253,7 @@ class VectorApp(F.NSObject):
     def setWake(self) -> None:
         """Listening for "Hey Vector" keeps the microphone on, so it only happens if you've switched it on."""
         try:
-            (self.wake.start if self.choices.now["wake"] and self.session._ready else self.wake.stop)()
+            (self.wake.start if (self.choices.now["wake"] or self.wake.call) and self.session._ready else self.wake.stop)()
         except Exception:
             log.exception("Couldn't listen for its name")
 
@@ -376,7 +392,9 @@ class VectorApp(F.NSObject):
     # Out loud
     @objc.python_method
     def speak(self, line: str, must: bool = False) -> None:
-        """In the next gap, or in the morning if you're asleep. `must` is for what you set yourself, such as timers."""
+        """In the next gap, or in the morning if you're asleep. `must` is for what you set yourself, such as timers. If you're on your phone, it goes there."""
+        if self.chat.tell(line) and not must:
+            return
         if self.night.quiet and not must:
             self.night.hold(line)
         else:
@@ -410,6 +428,54 @@ class VectorApp(F.NSObject):
             self.session.announce(f"Got it. I can read {'that account' if len(new) == 1 else f'those {len(new)} accounts'} now." if new else "I didn't see a new account. You can try again under Controls.")
         AppHelper.callAfter(done)
 
+    # Your phone, and hands-free calls on this Mac
+    @objc.python_method
+    def pressPhone(self, what: str) -> None:
+        """The buttons under Controls, in Your phone."""
+        if what in ("set_up", "off"):
+            self.choices.set("phone", what == "set_up")
+            AppHelper.callAfter(self.hud.hear, "choices", self.choices.now)
+        if what in ("get", "help"):
+            url = GET_TAILSCALE if what == "get" else self.phone.help
+            AppHelper.callAfter(lambda: A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(url)) and None)
+        elif what == "open" and link.app():
+            mac.open_app("Tailscale")
+        elif what in ("set_up", "connect", "code", "forget", "off"):
+            {"set_up": self.phone.set_up, "connect": self.phone.connect, "code": self.phone.new_code, "forget": self.phone.forget, "off": self.phone.stop}[what]()
+
+    @objc.python_method
+    def phoneChanged(self) -> None:
+        self.phone.tell()
+
+    @objc.python_method
+    def stepped(self, step: str) -> None:
+        """What it's doing right now, shown wherever you asked."""
+        if self.chat.turn and self.session.state in ("idle", "stopped"):
+            self.chat.send("step", step)
+        else:
+            AppHelper.callAfter(self.hud.hear, "step", step)
+
+    @objc.python_method
+    def setCall(self, on: bool, why: str = "") -> None:
+        """A hands-free call: you talk back and forth without saying its name, until you say goodbye."""
+        if on == self.wake.call:
+            return
+        if on and not self.session._ready:
+            self.hud.hear("caption", "Still waking up")
+            return
+        self.wake.call = self.session.hands_free = on
+        self.setWake()
+        self.hud.hear("call", on)
+        self.callItem.setTitle_("End the call" if on else "Call Vector")
+        if on:
+            self.session.announce("I'm listening. Just say goodbye when you're done.")
+        elif why:
+            self.chime("stop")
+            self.hud.hear("caption", why)
+
+    def toggleCall_(self, _):
+        self.setCall(not self.wake.call)
+
     # Work in the background
     @objc.python_method
     def jobCard(self, job, stay: float) -> dict:
@@ -422,6 +488,8 @@ class VectorApp(F.NSObject):
         self.hud.hear("jobs", [j.for_screen() for j in self.jobs.all[-12:]])
         if job.how == "going" and (not job.steps or self.hud.is_up(f"job:{job.id}")):  # it shows when it starts, and keeps up if you've kept it on screen
             self.hud.pop(self.jobCard(job, 8))
+        if job.how == "going" and not job.steps:
+            self.chat.tell("", self.jobCard(job, 8))
 
     @objc.python_method
     def jobDone(self, job) -> None:
@@ -429,11 +497,13 @@ class VectorApp(F.NSObject):
             self.hud.drop(f"job:{job.id}")
             return
         self.hud.pop(self.jobCard(job, 20))
+        self.chat.tell("", self.jobCard(job, 20))
         self.speak(job.says or f"{job.title} is done.")
 
     @objc.python_method
     def stopEverything(self) -> None:
         self.session.stop()
+        self.chat.stop()
         self.jobs.stop()
 
     @objc.python_method
@@ -477,6 +547,15 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def popFor(self, said: str) -> None:
         """What you just asked about, on your screen before the answer even starts."""
+        for card in self.cardsFor(said):
+            self.hud.pop(card)
+
+    @objc.python_method
+    def popSoon(self, card: dict) -> None:
+        AppHelper.callAfter(self.hud.pop, card)
+
+    @objc.python_method
+    def cardsFor(self, said: str) -> list[dict]:
         now, courses = datetime.now(), self.courses
         said_plainly = re.sub(r"[’']", " ", said)
         try:
@@ -486,34 +565,34 @@ class VectorApp(F.NSObject):
             chosen += [{**c, "part": name} for name, part in self.parts.items() for c in part.cards(said)]
         except Exception:
             log.exception("Couldn't make a pop-up")
-            return
-        for card in [c for c in chosen if c][:3]:
-            self.hud.pop(card)
+            return []
+        return [c for c in chosen if c][:3]
 
     @objc.python_method
     def showCard(self, which: str) -> bool:
         """The one you asked for by name. False if there's nothing to show."""
         now = datetime.now()
+        to_phone = self.chat.from_phone
         if which == "music":
-            Thread(target=self.popMusic, daemon=True).start()
+            Thread(target=self.popMusic, args=(0, to_phone), daemon=True).start()
             return True
         if which == "timers":
             found = [cards.timer(*t) for t in self.timers.going()]
         else:
             found = [cards.day(self.day.items, now) if which == "day" else cards.grades(self.courses, "") if which == "grades" else cards.due(self.courses, self.assignments, now.date())]
         for card in filter(None, found):
-            AppHelper.callAfter(self.hud.pop, card)
+            (self.chat.show if to_phone else self.popSoon)(card)
         return any(found)
 
     @objc.python_method
-    def popMusic(self, wait: float = 0) -> None:
+    def popMusic(self, wait: float = 0, to_phone: bool = False) -> None:
         time.sleep(wait)
         try:
             now = mac.now_playing()
         except mac.Trouble:
             return
         if now:
-            AppHelper.callAfter(self.hud.pop, {"id": "music", "kind": "music", "title": "Playing", "corner": "Spotify", "track": now["title"], "artist": now["by"], "playing": True, "stay": 8, "talk": False})
+            (self.chat.show if to_phone else self.popSoon)({"id": "music", "kind": "music", "title": "Playing", "corner": "Spotify", "track": now["title"], "artist": now["by"], "playing": True, "stay": 8, "talk": False})
 
     @objc.python_method
     def pressMusic(self, action: str) -> None:
@@ -625,6 +704,7 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def timerRang(self, name: str) -> None:
+        self.chat.tell(f"Your {name} is done." if "timer" in name else f"Time for {name}.")
         AppHelper.callAfter(self.notify, "Timer", "Reminders", f"Your {name} is done." if "timer" in name else f"Time for {name}.")
 
     @objc.python_method
@@ -646,7 +726,14 @@ class VectorApp(F.NSObject):
     def told(self, what: str, value) -> None:
         if what == "talk":
             (self.session.talk_down if value else self.session.talk_up)()
+        elif what == "chat" and str(value).strip():
+            Thread(target=self.chat.say, args=(str(value), "mac"), daemon=True).start()
+        elif what == "call":
+            self.setCall(bool(value))
+        elif what == "phone" and value in PHONE_BUTTONS:
+            Thread(target=self.pressPhone, args=(value,), name="phone setup", daemon=True).start()
         elif what == "ask" and str(value).strip():
+            self.chat.spoke("voice")
             self.session.ask(str(value).strip()[:4000])
         elif what == "stop":
             self.stopEverything()
@@ -714,6 +801,8 @@ class VectorApp(F.NSObject):
             Thread(target=self.hands.browser.show, daemon=True).start()
         elif what == "showing":
             self.mindShown = value == "mind"
+            if value == "chat":
+                self.hud.hear("chat", ["before", self.chat.everything()])
             if value in ("school", "people", "care"):
                 for name, part in self.parts.items():
                     self.hud.hear("part", {"name": name, "data": part.data()})
@@ -783,6 +872,8 @@ class VectorApp(F.NSObject):
             elif key == "speaker":
                 talk_through(value)
                 Thread(target=sound.start_over, daemon=True).start()
+            elif key == "phone_awake":
+                self.phone.keep_awake()
             elif key == "at_login":
                 Thread(target=startup.set_open_at_login, args=(bool(value),), daemon=True).start()
         self.hud.hear("choices", self.choices.now)
@@ -921,6 +1012,9 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def answerAtOnce(self, text: str) -> str | None:
         """Runs on the conversation's thread, so anything on screen is passed to the main one."""
+        if self.wake.call and not self.chat.turn and BYE.match(text):
+            AppHelper.callAfter(self.setCall, False)
+            return "Goodbye."
         who = texting.wants_reading(text)
         if who is not None:
             self.session.keep_private()
@@ -942,10 +1036,17 @@ class VectorApp(F.NSObject):
                 return f"{hello} {self.night.wake() or 'Nothing came in while you slept.'}"
             command = None  # just a hello, so a brain can answer it
         if self.night.over() and (missed := self.night.wake()):
-            self.session.announce(missed)  # you're clearly up, so here's what you slept through
+            if not self.chat.tell(missed):
+                self.session.announce(missed)  # you're clearly up, so here's what you slept through
         if command is None:
             return instant.answer(text)
-        if command.do == "stop":
+        if command.do == "call":
+            if self.chat.from_phone:
+                return "Tap Call at the top of this page, and I'll pick up." if command.value else "Goodbye."
+            AppHelper.callAfter(self.setCall, command.value)
+        elif command.do == "open" and self.chat.from_phone:
+            return command.reply if command.reply != "Here you are." else None  # there's no point opening it on a screen you can't see
+        elif command.do == "stop":
             self.stopEverything() if re.search(r"\b(?:everything|all)\b", text, re.I) else self.session.stop()
         elif command.do == "panels":
             if care := self.parts.get("care"):
@@ -995,7 +1096,7 @@ class VectorApp(F.NSObject):
         if do == "music":
             said = hands.now("music", **value)
             if value.get("action") != "what":
-                Thread(target=self.popMusic, args=(1.2,), daemon=True).start()
+                Thread(target=self.popMusic, args=(1.2, self.chat.from_phone), daemon=True).start()
             return said
         if do == "volume":
             return hands.now("set_volume", level=value)
@@ -1007,6 +1108,9 @@ class VectorApp(F.NSObject):
             if not (found := when.length(value)):
                 return None
             label = self.timers.start(found[0].total_seconds(), command.reply)
+            if self.chat.from_phone:
+                for going in [t for t in self.timers.going() if t[0] == label]:
+                    self.chat.show(cards.timer(*going))
             return f"{label[:1].upper()}{label[1:]}, starting now."
         if do == "timer_off":
             return "Timer's off." if self.timers.cancel() else "There's no timer running."
@@ -1118,6 +1222,7 @@ class VectorApp(F.NSObject):
         self.keyItem.setHidden_(True)
         add("Open Vector", "openVector:")
         self.talkItem = add("Start talking", "toggleTalk:")
+        self.callItem = add("Call Vector", "toggleCall:")
         add("Stop everything", "stopAll:")
         menu.addItem_(A.NSMenuItem.separatorItem())
         self.panelItem = add("Pop-ups on your screen", "togglePanels:")
@@ -1182,6 +1287,7 @@ class VectorApp(F.NSObject):
         for part in self.parts.values():
             part.host.closing = True  # so work in progress is picked up again next time, rather than counted as paused by you
         self.jobs.stop()
+        self.phone.close()
         self.wake.stop()
         self.hands.browser.close()
         self.session.shutdown()

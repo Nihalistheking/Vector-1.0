@@ -7,7 +7,7 @@ from dataclasses import dataclass
 _EXTRAS = re.compile(r"\b(hey|ok|okay|vector|please|now|can you|could you|would you|will you|for me|just|thanks|thank you)\b")
 _ALL = r"(?:the |your |my |those |these |all |all the |all of the )?"
 _PANELS = _ALL + r"(?:panels?|pop ?ups?|overlay|holograms?|hud)"
-_SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "mind": "(?:second )?brain|mind|memory|memories|map|knowledge (?:graph|map)|timelines?", "school": "school|grades?|assignments?|homework",
+_SCREENS = {"home": "home|dashboard|everything|window|app|yourself", "chat": "chat|texts with you|our (?:chat|texts)", "mind": "(?:second )?brain|mind|memory|memories|map|knowledge (?:graph|map)|timelines?", "school": "school|grades?|assignments?|homework",
             "workflow": "workflow|how you work", "alerts": "alerts?|alert list|notifications?",
             "controls": "controls?|settings|options"}
 
@@ -46,6 +46,10 @@ def spot(text: str) -> Command | None:
         return Command("sleep", True, "Sleep well. I'll keep quiet until the morning.")
     if re.fullmatch(r"(?:good )?morning|(?:im|i am) (?:up|awake)|wakey wakey", said):
         return Command("sleep", False)
+    if re.fullmatch(r"(?:lets|i want to|i wanna|can we) (?:talk|chat)|(?:start|make) (?:a |the )?(?:hands ?free )?call|call(?: me| you)?|(?:go )?hands ?free(?: mode)?|stay on the line", said):
+        return Command("call", True)
+    if re.fullmatch(r"(?:end|stop|finish) (?:the |this |our )?call|hang up", said):
+        return Command("call", False, "Goodbye.")
     if found := _hands(said, text):
         return found
     if said in ("stop", "stop it", "stop everything", "stop talking", "be quiet", "never mind", "nevermind", "cancel", "cancel that"):
