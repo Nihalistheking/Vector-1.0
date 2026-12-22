@@ -107,6 +107,9 @@ class Hologram(Hud):
             self.place()
             if not value.get("panels") and self.panels_open:
                 self._close()
+        if topic == "ask":
+            self._ask(value)
+            return
         if topic == "alert":  # shown once, wherever you're looking
             page = self.window_page if self.in_front else self.panels_page if self.panels_open else self.orb_page
             page.hear(topic, value)
@@ -116,6 +119,16 @@ class Hologram(Hud):
         self.panels_page.hear(topic, value)
         if topic != "level" or self.window.isVisible():
             self.window_page.hear(topic, value)
+
+    def _ask(self, question: dict | None) -> None:
+        """A yes-or-no question. The orb's window takes clicks only while one is showing."""
+        if question and self.in_front:
+            self.window_page.hear("ask", question)
+            return
+        self.window_page.hear("ask", None)
+        self.orb.setIgnoresMouseEvents_(question is None)
+        self.orb.setAlphaValue_(1 if question or not self.panels_open else 0)
+        self.orb_page.hear("ask", question)
 
     @property
     def in_front(self) -> bool:
@@ -153,7 +166,7 @@ class Hologram(Hud):
         after(.12, self._orb_away)
 
     def _orb_away(self) -> None:
-        if self.panels_open:
+        if self.panels_open and self.orb.ignoresMouseEvents():
             self.orb.setAlphaValue_(0)
             self.orb_page.hear("show", False)
 

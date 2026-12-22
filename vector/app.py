@@ -235,7 +235,7 @@ class VectorApp(F.NSObject):
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
-            self.notebook.add("") if self.notebook.facts() else None
+            self.notebook.make()
             A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "data" / "memory.md")))
         elif what == "open_keys":
             self.openKeySettings_(None)

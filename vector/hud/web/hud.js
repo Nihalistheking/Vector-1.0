@@ -15,7 +15,7 @@ let alerts = {groups: [
     {id: 'reminders', name: 'Reminders', fixed: true, do: {any: 'read'}},
     {id: 'others', name: 'Everyone else', fixed: true, do: {any: 'card'}}],
   situations: [{id: 'any', name: 'Any time'}]};
-const live = {state: 'loading', brain: 'Qwen4', mode: null, keys: true, mic: true, claude: null, mac: null, turn: null, talks: []};
+const live = {state: 'loading', brain: 'Qwen4', mode: null, keys: true, mic: true, claude: null, mac: null, turn: null, talks: [], did: [], memory: []};
 const sample = () => !bridge || choices.sample;
 const data = k => live[k] ?? (sample() ? SAMPLE[k] : null);
 if (!bridge) for (const g of alerts.groups) if (g.people) g.people = [...SAMPLE.people[g.id]];
@@ -25,7 +25,7 @@ const holo = Hologram($('#holo'), {points: phone ? 6000 : 12000, floor: !over, d
   || {at() {}, start() {}, stop() {}, once() {}, mouse: {}, beams: [], goal: {}};  // no WebGL: everything else still works
 const pretend = bridge ? null : Pretend((t, v) => hear(t, v), () => choices, id => focus(id));
 const tell = (what, value) => bridge ? bridge.postMessage(JSON.stringify({what, value})) : pretend.tell(what, value);
-const nav = {home: 'Home', school: 'School', workflow: 'Workflow', alerts: 'Alerts', controls: 'Controls'};
+const nav = {home: 'Home', school: 'School', activity: 'Activity', workflow: 'Workflow', alerts: 'Alerts', controls: 'Controls'};
 let screen = 'home', focused = null, booted = false;
 
 // ---- time
@@ -53,14 +53,15 @@ const PANELS = {
     const later = e => (e.day ? 'Tomorrow, ' : '') + pretty(mins(e.at));
     return `<div class="next"><div class="hero">${span(starts(next) - t)}</div><strong>${esc(next.what)}</strong><span class="soft">${later(next)}${next.to ? ` to ${pretty(mins(next.to))}` : ''}</span></div>` + list.slice(1, 4).map(e => row(e.what, later(e))).join('') + extra; }},
   school: {title: 'School', big: true, empty: 'Grades, due dates and what-if grades show up here once StudentVUE and Schoology are connected.', body: d => arcs(d) + `<div class="few">${d.classes.slice(0, 4).map(c => `<span>${esc(c.name)}</span><span class="${c.slipping ? 'warn' : ''}">${c.grade.toFixed(1)}</span>`).join('')}</div>` + d.due.map(e => `<div>${row(e.what, e.when, e.soon ? 'warn' : 'soft')}${bar(e.done).replace('"bar"', '"bar due"')}</div>`).join('')},
-  job: {title: 'What Vector’s doing', big: true, empty: 'Ask something and each step shows up here as it happens.', body: d => { const c = data('claude'); return `<div><div style="font-size:19px;line-height:1.25">${esc(d.title)}</div><div class="soft">${esc(d.brain)}</div></div>${steps(d.steps)}` + (c?.left == null ? '' : `<div>${row(`Claude limit, ${c.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${c.left}% left`, '')}${bar(c.left, 10)}</div>`); }},
+  job: {title: 'What Vector’s doing', big: true, empty: 'Ask something and each step shows up here as it happens.', body: d => { const c = data('claude'); return `<div><div style="font-size:19px;line-height:1.25">${esc(d.title)}</div><div class="soft">${esc(d.brain)}</div></div>${steps(d.steps)}` + (c?.left == null ? '' : `<div>${row('Claude limit', `${c.left}% left`, '')}${bar(c.left, 10)}</div>`); }},
   talks: {title: 'Conversation', empty: 'What you say, and what Vector says back, shows up here.', body: d => d.slice(-3).map(t => `<div><div class="soft">${esc(t.you)}</div><div>${esc(t.say)}</div></div>`).join('')},
   messages: {title: 'Messages', empty: 'Texts and Gmail show up here once they’re connected.', body: d => d.map(m => `<div class="row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(m.who)}</b> ${esc(m.text)}</span><span class="soft">${esc(m.at)}</span></div>`).join('')},
   mac: {title: 'This Mac', empty: 'Checking…', body: d => `<div class="dials">${dial(d.memory, 'Memory', d.memory > 90)}${dial(d.cpu, 'CPU')}${dial(d.gpu, 'GPU')}${d.battery == null ? '' : dial(d.battery, 'Battery', d.battery < 15)}</div>`},
   music: {title: 'Music', body: d => `<div class="row"><span>${esc(d.title)}<br><span class="soft">${esc(d.by)}</span></span><span class="eq" style="width:58px">${Array.from({length: 9}, (_, i) => `<i style="animation-duration:${.5 + (i * 37 % 50) / 70}s"></i>`).join('')}</span></div>${bar(d.done)}`},
 };
 const off = () => (live.permissions || []).filter(p => !p.on);
-const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
+const FRAME = '<svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg>';
+const shell = id => `<section class="panel${PANELS[id].big ? ' big' : ''}" id="p-${id}" aria-labelledby="h-${id}"><div class="bg"></div>${FRAME}<i class="pin"></i><header><h2 id="h-${id}">${PANELS[id].title}</h2><span class="meta"></span></header><div class="body"></div></section>`;
 const plain = (title, html, cls = 'c12', meta = '') => `<section class="panel ${cls}"><div class="bg"></div><svg class="fr" aria-hidden="true"><path class="a" pathLength="100"/><path class="b"/><path class="c"/><path class="d"/></svg><header><h2>${title}</h2><span class="meta">${meta}</span></header><div class="body">${html}</div></section>`;
 const overlay = () => body.classList.contains('overlay');
 function fit() {  // in a short window panels get tighter, then the least important ones step aside
@@ -176,7 +177,7 @@ const aside = (title, text, extra = '') => `<div class="aside"><div class="coreb
 const RUNGS = ['Qwen4', 'Opus 5.6, medium', 'Opus 5.6, high', 'Opus 5.6, max'];
 const NODES = {you: [80, 200, 'You ask', 'Talk key or sphere'], ears: [235, 200, 'It hears you', 'On this Mac'], pick: [400, 200, 'Picks a brain', 'A step up, always'], qwen: [600, 74, 'Qwen4', 'Really easy things'], claude: [600, 318, 'Claude', 'Everything else'], safe: [785, 200, 'Safety check', 'Risky? Asks you'], hands: [940, 200, 'Does it', 'Apps, web, plug-ins'], out: [1100, 200, 'Tells you', 'Voice and panels'], inbox: [80, 430, 'A text comes in', 'Or Gmail, a reminder'], list: [400, 430, 'Your alert list', 'Who matters']};
 const EDGES = {'you-ears': 'M108 200H207', 'ears-pick': 'M263 200H372', 'pick-qwen': 'M428 200C505 200 495 74 572 74', 'pick-claude': 'M428 200C505 200 495 318 572 318', 'qwen-safe': 'M628 74C705 74 690 200 757 200', 'claude-safe': 'M628 318C705 318 690 200 757 200', 'safe-hands': 'M813 200H912', 'hands-out': 'M968 200H1072', 'qwen-out': 'M628 74H1060Q1100 74 1100 114V172', 'claude-out': 'M628 318H1130Q1172 318 1172 276V242Q1172 200 1128 200', 'inbox-list': 'M108 430H372', 'list-out': 'M428 430H1150Q1192 430 1192 388V242Q1192 200 1128 200'};
-const WORKS = ['you', 'ears', 'pick', 'qwen', 'claude', 'out'];
+const WORKS = ['you', 'ears', 'pick', 'qwen', 'claude', 'safe', 'hands', 'out', 'list'];
 const TRIES = [
   {ask: 'What’s the capital of Peru?', path: 'you ears pick qwen out', need: 0, pick: 0, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'That’s really easy, so it stays here.', 'Qwen4 knows this one.', '“Lima.”']},
   {ask: 'Explain this chem problem', path: 'you ears pick claude out', need: 0, pick: 1, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'It’s a bit harder, so it goes to Claude.', 'Opus 5.6 on medium works through it.', 'Vector explains it out loud and shows the steps.']},
@@ -189,7 +190,7 @@ const DO = {read: 'Read it out loud', name: 'Say who it’s from', card: 'Show a
 const pickOne = (id, options, now, extra = '') => `<select id="${id}" ${extra}>${Object.entries(options).map(([k, v]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 const toggle = (key, label) => `<button class="switch" role="switch" data-toggle="${key}" aria-checked="${!!choices[key]}" aria-label="${label}"></button>`;
 
-const CONNECTIONS = [['Qwen4', 'Easy questions, on this Mac', ''], ['Claude', 'Everything else, picked a step above what it needs', ''], ['Mac control', 'Apps, Finder, screenshots', 'Phase 2'], ['StudentVUE and Schoology', 'Grades and assignments', 'Phase 3'], ['Google Docs, Drive and Gmail', 'Finished work and email', 'Phase 4'], ['Messages, WhatsApp and Instagram', 'Read on this Mac only', 'Phase 4'], ['Spotify, YouTube and GitHub', 'Music, videos and code', 'Phase 4']];
+const CONNECTIONS = [['Qwen4', 'Easy questions, on this Mac', ''], ['Claude', 'Everything else, picked a step above what it needs', ''], ['Your Mac', 'Apps, files, the window in front, calendar and reminders', ''], ['StudentVUE and Schoology', 'Grades and assignments', 'Soon'], ['Google Docs, Drive and Gmail', 'Finished work and email', 'Next'], ['Messages, WhatsApp and Instagram', 'Read on this Mac only', 'Soon'], ['Spotify', 'Play, pause, skip and what’s playing', '']];
 const SAFETY = [['Never, even if you ask', 'Passwords and banking. Deleting for good. Submitting schoolwork.'], ['Asks you first', 'Sending, deleting, buying and changing accounts.'], ['Claude never sees', 'Your texts, passwords, or any app you block.'], ['Stops everything', bridge ? 'Control Escape, the Stop button, or saying “stop”.' : 'The Stop button, or saying “stop”.']];
 
 const SCREENS = {
@@ -201,6 +202,14 @@ const SCREENS = {
       ${plain(`What if, in ${esc(t.name)}`, `<label for="score">Your next test: <b id="scoreword">92</b> out of 100</label><input type="range" id="score" min="0" max="100" value="92"><div class="row"><span class="big1" id="result"></span><span class="soft">Now ${t.now}%</span></div><p id="verdict"></p>${row('To get an A', `${need(90)} or better`, '')}${row('To keep a B', `${need(80)} or better`, '')}`, 'big c5')}
       ${plain('This week', `<div class="scroll"><div style="display:grid;grid-template-columns:repeat(5,minmax(92px,1fr));gap:12px;min-width:510px;font-size:14px">${s.week.map(([day, ...list], i) => `<div style="border-top:2px solid ${i ? 'var(--line)' : 'var(--ice)'};padding-top:8px;display:flex;flex-direction:column;gap:7px"><b>${esc(day)}</b>${list.map(x => `<div class="${x[0] === '!' ? 'warn' : ''}">${esc(x.replace('!', ''))}</div>`).join('')}</div>`).join('')}</div></div>`, 'c7')}
       ${plain('What Vector noticed', s.noticed.map(n => `<div>${esc(n[0])}<br><span class="soft">${esc(n[1])}</span></div>`).join(''), 'c5')}</div></div>`; },
+  activity() {
+    const talks = [...(live.talks.length || !sample() ? live.talks : SAMPLE.talks)].reverse(), did = [...(live.did.length || !sample() ? live.did : SAMPLE.did)].reverse(), facts = live.memory.length || !sample() ? live.memory : SAMPLE.memory;
+    const when = d => typeof d.at === 'number' ? pretty(new Date(d.at * 1000).getHours() * 60 + new Date(d.at * 1000).getMinutes()) : d.at, given = d => Object.values(d.with || {}).slice(0, 2).join(', '), name = d => { const s = d.what.replace(/_/g, ' '); return s[0].toUpperCase() + s.slice(1); };
+    return aside('Activity', 'What was said, what Vector did, and what it remembers. All of it stays on this Mac.') + `<div class="main"><div class="cols">
+      ${plain('Conversation', talks.length ? talks.map(t => `<div class="talk"><div class="row"><span class="soft">${esc(t.you)}</span><span class="soft" style="font-size:14px">${esc(t.at)}</span></div><div>${esc(t.say)}</div>${t.brain ? `<div class="by">${esc(t.brain)}</div>` : ''}</div>`).join('') : '<p class="soft">Nothing yet. It’s cleared each time you close Vector.</p>', 'big c7')}
+      <div class="c5" style="display:flex;flex-direction:column;gap:18px">
+      ${plain('Done on your Mac', (did.length ? did.slice(0, 12).map(d => `<div class="row"><span>${esc(name(d))}<br><span class="soft" style="font-size:14px">${esc(given(d))}</span></span><span class="${d.how === 'done' ? 'soft' : 'warn'}" style="font-size:14px">${d.how === 'done' ? esc(when(d)) : esc(d.how)}</span></div>`).join('') + '<button data-tell="undo">Undo the last file change</button>' : '<p class="soft">Nothing yet. Every app, page and file it touches is listed here.</p>'), '')}
+      ${plain('What Vector remembers', (facts.length ? facts.map(f => `<div class="row"><span>${esc(f)}</span><button class="slight" style="margin:0" data-tell="forget" data-value="${esc(f)}">Forget</button></div>`).join('') : '<p class="soft">Nothing yet. Say “remember that…” and it will.</p>') + '<button data-tell="open_memory">Open as a note</button>', '')}</div></div></div>`; },
   workflow: () => aside('How it works', 'Pick something, and watch where it goes.') + `<div class="main"><div class="cols">
       ${plain('One request, start to finish', `<div class="chips">${TRIES.map((t, i) => `<button data-try="${i}" aria-pressed="false">${t.ask}</button>`).join('')}</div>
         <div class="scroll"><svg id="flow" viewBox="0 0 1210 520" role="img" aria-label="You ask, Vector hears you and picks Qwen4 or Claude, checks that it is safe, does it, then tells you. Texts go through your alert list instead.">${Object.entries(EDGES).map(([k, d]) => `<path class="e" id="e-${k}" d="${d}"/>`).join('')}${Object.entries(NODES).map(([k, [x, y, a, b]]) => `<g class="n${WORKS.includes(k) ? '' : ' later'}" id="n-${k}"><circle class="o" cx="${x}" cy="${y}" r="36"/><circle cx="${x}" cy="${y}" r="27"/><circle class="d" cx="${x}" cy="${y}" r="7"/><text x="${x}" y="${y + 58}">${a}</text><text class="s" x="${x}" y="${y + 77}">${b}</text></g>`).join('')}<circle class="p" r="6" opacity="0"/></svg></div>
@@ -214,17 +223,20 @@ const SCREENS = {
       ${plain('Situations', `<p class="soft">Give your list different rules at certain times, like during class or late at night.</p>${alerts.situations.filter(s => s.id !== 'any').map(s => `<div class="row" style="align-items:center"><span>${esc(s.name)}<br><span class="soft">${s.days.map(d => DAYNAMES[d].slice(0, 3)).join(', ')}, ${pretty(mins(s.from))} to ${pretty(mins(s.to))}</span></span><button data-act="drop-situation" data-s="${esc(s.id)}">Remove</button></div>`).join('')}
         <form data-form="situation" class="when"><label>Name<input id="sitname" placeholder="In class" style="width:150px"></label><label>From<input type="time" id="sitfrom" value="08:00"></label><label>To<input type="time" id="sitto" value="15:00"></label><div class="days" role="group" aria-label="Days">${DAYS.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${i > 0 && i < 6}" aria-label="${DAYNAMES[i]}">${d}</button>`).join('')}</div><button>Add situation</button></form>`, 'c7')}
       ${plain('Try it', `<form data-form="try" class="when"><label>From${pickOne('trywho', Object.fromEntries([...alerts.groups.flatMap(g => (g.people || []).map(p => [p, p])), ['Reminder', 'A reminder'], ['Someone else', 'Someone else']]), null)}</label><label>In${pickOne('tryapp', {Messages: 'Messages', WhatsApp: 'WhatsApp', Instagram: 'Instagram', Gmail: 'Gmail'}, 'Messages')}</label><label style="flex:1 1 100%">Message<input id="trytext" value="Dinner at 7?"></label><button>Send a test</button></form><p id="tried" class="soft" aria-live="polite"></p>`, 'c5')}</div></div>`,
-  controls: () => { const line = (a, b, c) => `<div class="line"><div>${a}<p>${b}</p></div><div class="do">${c}</div></div>`;
-    return aside('Controls', 'Changes are saved right away.') + `<div class="main"><div class="cols">${plain('On your screen',
-      line('Panels over your desktop', 'They fade in when you talk and fade out when Vector’s done. You can also say “panels off” or “panels on”.', toggle('panels', 'Panels over your desktop')) +
-      line('Orb', 'It’s always there. Choose its corner.', pickOne('corner', {bottom_right: 'Bottom right', bottom_left: 'Bottom left', top_right: 'Top right', top_left: 'Top left'}, choices.corner, 'data-choice="corner" aria-label="Orb corner"')) +
-      line('Calmer motion', 'Turns off the depth effect, the text effect and the moving edges.', toggle('calm', 'Calmer motion')) +
-      (bridge ? line('Sample data', 'Fills every panel with a made-up school day, so you can see the finished look.', toggle('sample', 'Sample data')) : ''), 'big c7')}
-      ${plain('Which brain', line('Who answers', 'Vector picks for each question: Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + (live.claude?.left == null ? '' : `<div>${row(`Claude limit, ${live.claude.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${live.claude.left}% left`, '')}${bar(live.claude.left, 10)}<p class="soft" style="font-size:14px;margin-top:8px">Resets ${esc(live.claude.until)}. Below 10%, Qwen4 takes over and Vector tells you.</p></div>`), 'c12')}
-      ${plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), 'big c5')}
-      ${plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a === 'Claude' && bridge && !live.claude?.on ? '<button data-tell="sign_in">Sign in</button>' : 'Working now')}</span></div>`).join(''), 'c7')}
-      ${plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), 'c5')}
-      ${bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), 'c12') : ''}</div></div>`; },
+  controls: () => {
+    const line = (a, b, c) => `<div class="line"><div>${a}<p>${b}</p></div><div class="do">${c}</div></div>`, c = live.claude, limit = c?.left == null ? '' : `<div>${row(`Claude limit, ${c.window === 'five_hour' ? 'these 5 hours' : 'this week'}`, `${c.left}% left`, '')}<div style="margin:9px 0">${bar(c.left, 10)}</div><p class="soft" style="font-size:14px">Resets ${esc(c.until)}. Below 10%, Qwen4 takes over and Vector tells you.</p></div>`, column = (span, ...list) => `<div class="${span} column">${list.join('')}</div>`;
+    return aside('Controls', 'Changes are saved right away.') + `<div class="main"><div class="cols">${column('c7',
+      plain('On your screen',
+        line('Panels over your desktop', 'They fade in when you talk and fade out when Vector’s done. You can also say “panels off” or “panels on”.', toggle('panels', 'Panels over your desktop')) +
+        line('Orb', 'It’s always there. Choose its corner.', pickOne('corner', {bottom_right: 'Bottom right', bottom_left: 'Bottom left', top_right: 'Top right', top_left: 'Top left'}, choices.corner, 'data-choice="corner" aria-label="Orb corner"')) +
+        line('Calmer motion', 'Turns off the depth effect, the text effect and the moving edges.', toggle('calm', 'Calmer motion')) +
+        (bridge ? line('Sample data', 'Fills every panel with a made-up school day, so you can see the finished look.', toggle('sample', 'Sample data')) : ''), 'big'),
+      plain('Connections', CONNECTIONS.map(([a, b, c]) => `<div class="row"><span>${a}<br><span class="soft">${b}</span></span><span class="${c ? 'soft' : ''}">${c || (a === 'Claude' && bridge && !live.claude?.on ? '<button data-tell="sign_in">Sign in</button>' : 'Working now')}</span></div>`).join(''), ''),
+      bridge ? plain('Permissions', (live.permissions || []).map(p => line(esc(p.title), esc(p.why), p.on ? '<span class="soft">On</span>' : `<button data-tell="permit" data-value="${esc(p.id)}">Turn on</button>`)).join(''), '') : '')}
+      ${column('c5',
+      plain('Which brain', line('Who answers', 'Qwen4 for really easy things, Claude for the rest.', pickOne('brain', {auto: 'Pick for me', local: 'Only Qwen4', claude: 'Only Claude'}, choices.brain, 'data-choice="brain" aria-label="Who answers"')) + limit, 'big'),
+      plain('How it talks', line('Call you by name', 'Used now and then, not in every sentence.', toggle('use_name', 'Call you by name')) + line('Your name', 'Try Sir or Boss if you like.', `<input id="name" data-choice="name" value="${esc(choices.name)}" placeholder="Type a name" style="width:140px" aria-label="Your name">`) + line('Sounds', 'Soft chimes when it starts listening, hears you or has an alert.', toggle('sounds', 'Sounds')), ''),
+      plain('Safety', SAFETY.map(([a, b]) => `<div><span class="soft">${a}</span><br>${b}</div>`).join(''), ''))}</div></div>`; },
 };
 function draw(name) { const s = $(`[data-name=${name}]`); if (SCREENS[name]) { s.innerHTML = SCREENS[name](); all('.panel', s).forEach(p => sizes.observe(p)); if (name === 'school') grade(); if (name === 'alerts') all('input', s).forEach(i => i.classList.add('t')); } }
 function redraw(name) { const at = $('.main', $(`[data-name=${name}]`))?.scrollTop, on = document.activeElement?.id; draw(name); all('.panel', $(`[data-name=${name}]`)).forEach(p => { frame(p); p.classList.add('on'); }); const m = $('.main', $(`[data-name=${name}]`)); if (m) m.scrollTop = at || 0; if (on) document.getElementById(on)?.focus(); place(); }
@@ -275,7 +287,7 @@ const FORMS = {
 function choose(key, value) { choices = {...choices, [key]: value}; body.classList.toggle('calm', !!choices.calm); tell('choice', {key, value}); if (key === 'sample') { layout.key = ''; top(); layout(); if (screen !== 'home' && screen !== 'controls') go(screen); } if (screen === 'controls') redraw('controls'); if (choices.calm) { tx = ty = 0; holo.mouse = {x: 0, y: 0}; } }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.go) go(d.go); else if (d.ask) tell('ask', d.ask); else if ('later' in d) { live.later = true; layout(); } else if (d.tell) tell(d.tell, d.value); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
+  if (d.go) go(d.go); else if (d.ask) tell('ask', d.ask); else if ('later' in d) { live.later = true; layout(); } else if (d.tell) tell(d.tell, d.tell === 'answer' ? 'yes' in d : d.value); else if (d.toggle) choose(d.toggle, !choices[d.toggle]); else if (d.try) run(+d.try); else if (d.day) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else if (d.act) act(b);
 });
 document.addEventListener('change', e => { const d = e.target.dataset; if (d.choice) choose(d.choice, e.target.value.trim()); else if (d.act && d.act !== 'person') act(e.target, e.target.value); });
 document.addEventListener('input', e => { if (e.target.id === 'score') grade(); });
@@ -312,9 +324,17 @@ const HEAR = {
     top(); if (name === 'idle' && was === 'loading') begin();
   },
   level(v) { holo.voice = v; },
-  heard(text) { if (live.turn) { live.turn.title = text; } live.talks = [...live.talks, {you: text, say: ''}].slice(-12); speak('', text); if (bridge) { layout(); focus(about(text)); } },
-  pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
+  heard(text) { if (live.turn) { live.turn.title = text; } live.talks = [...live.talks, {you: text, say: '', at: pretty(minute())}].slice(-60); speak('', text); if (bridge) { layout(); focus(about(text)); } },
+  pick(p) { if (!live.turn) return; live.turn.brain = p.label + (p.here ? ', on this Mac' : ''); if (live.talks.length) live.talks.at(-1).brain = live.turn.brain; live.turn.why = p.why; step(`${p.label.split(',')[0]} is answering`); },
   step(text) { step(text); },
+  did(d) { live.did = [...live.did, d].slice(-60); if (screen === 'activity') redraw('activity'); },
+  memory(list) { live.memory = list; if (screen === 'activity') redraw('activity'); },
+  // Something risky needs your yes. It stays up until you answer, by voice or by pressing a button.
+  ask(q) {
+    $('#cards .question')?.remove(); if (!q) return; const c = document.createElement('div'); c.className = 'card question';
+    c.innerHTML = `<section class="panel on"><div class="bg"></div>${FRAME}<div style="padding:15px 18px 17px"><div style="font-size:18px;line-height:1.3">${esc(q.text)}</div><div class="soft" style="margin:4px 0 13px">${esc(q.detail)}</div><div class="chips"><button data-tell="answer" data-yes>Yes</button><button data-tell="answer">No</button><span class="soft" style="align-self:center;font-size:14px">or just say it</span></div></div></section>`;
+    $('#cards').append(c); frame($('.panel', c)); holo.pulse?.();
+  },
   claude(c) { live.claude = c; top(); fill('job'); if (screen === 'controls') redraw('controls'); },
   voice(secs) { live.secs = secs; },
   progress(part) { ready[part] = true; hints(); if (!booted) holo.form = Math.min(.9, holo.form + .13); },

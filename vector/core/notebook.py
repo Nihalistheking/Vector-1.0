@@ -26,6 +26,11 @@ class Notebook:
         os.chmod(fresh, 0o600)
         fresh.replace(self._path)
 
+    def make(self) -> None:
+        """So there's something to open, even before it remembers anything."""
+        if not self._path.exists():
+            self._save([])
+
     def add(self, fact: str) -> str:
         fact = " ".join(fact.split()).strip(" -")[:240]
         facts = self.facts()
