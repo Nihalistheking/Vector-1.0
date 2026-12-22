@@ -95,8 +95,13 @@ def press(label: str, app: str = "", place: str = "") -> Verdict:
 _LOOKING = re.compile(r"\b(search|find|filter|sort|next|previous|back|continue reading|show|more|go to page|log ?in|sign ?in)\b", re.I)
 
 
+READ_ONLY = re.compile(r"https?://(?:docs|drive|mail|classroom|calendar|myaccount|accounts|photos|contacts|keep|chat|meet|groups|sites|script|admin)\.google\.com\b", re.I)  # signed in to by you, for reading
+
+
 def web_press(label: str, sends: bool, place: str = "") -> Verdict:
     """Pressing something in Vector's own browser. `sends` is True if it would send off a filled-in form."""
+    if READ_ONLY.search(place):
+        return Verdict(NEVER, "I only read in your Google accounts")
     verdict = press(label, "", place)
     if verdict.what == GO and sends and not _LOOKING.search(label):
         if _SCHOOL.search(place):
@@ -106,6 +111,8 @@ def web_press(label: str, sends: bool, place: str = "") -> Verdict:
 
 
 def web_type(text: str, field: str, secure: bool, enter: bool, search: bool, place: str = "") -> Verdict:
+    if READ_ONLY.search(place):
+        return Verdict(NEVER, "I only read in your Google accounts")
     verdict = type_text(text, field, secure, "", place)
     if verdict.what == GO and enter and not search:
         if _SCHOOL.search(place):

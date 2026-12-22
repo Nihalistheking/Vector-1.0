@@ -51,3 +51,10 @@ def test_search_covers_every_account(folder): g = GoogleAccounts(Pretend(), fold
 def test_it_only_opens_googles_own_pages_and_never_the_sign_in(folder):
     may = lambda u: GoogleAccounts.may_open(u).what; assert may("https://classroom.google.com/h") == "go" and all(may(u) == "never" for u in ("https://accounts.google.com/x", "https://google.com.evil.example/x", "http://mail.google.com", "https://evil.example/google.com"))
     tools = GoogleAccounts(Pretend(), folder).tools(); assert [t.name for t in tools] == ["google_files_search", "google_file_read", "google_page"] and tools[2].judge(url="https://evil.example", account="x", cloud=True).what == "never"
+
+
+def test_nothing_can_be_pressed_or_typed_in_your_google_accounts():
+    from vector.hands import safety
+    for page in ("Inbox https://mail.google.com/mail/u/1/#inbox", "Essay https://docs.google.com/document/d/x/edit", "https://classroom.google.com/c/1", "https://drive.google.com/drive", "https://accounts.google.com/signin"):
+        assert safety.web_press("Next", False, page).what == "never" and safety.web_type("hello", "Search", False, False, True, page).what == "never", page
+    assert safety.web_press("Next", False, "Results https://www.google.com/search?q=x").what != "never"
