@@ -32,7 +32,8 @@ def set_open_at_login(on: bool) -> bool:
     service = _service()
     if service is None:
         return False
-    ok, error = service.registerAndReturnError_(None) if on else service.unregisterAndReturnError_(None)
+    answer = service.registerAndReturnError_(None) if on else service.unregisterAndReturnError_(None)
+    ok, error = answer if isinstance(answer, tuple) else (answer, None)  # depends on how much Python knows about this part of macOS
     log.info("Opening when the Mac starts is %s%s", "on" if on and ok else "off", "" if ok else f", because {error.localizedDescription() if error else 'macOS said no'}")
     save_file(DATA / "startup.json", {"asked": True})
     return bool(ok)

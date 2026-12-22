@@ -31,3 +31,10 @@ def test_going_to_bed_after_midnight():
 
 def test_a_test_never_changes_what_opens_on_your_mac(tmp_path, monkeypatch):
     assert startup._service() is None and not startup.set_open_at_login(True) and not startup.opened_by_the_mac()
+
+
+def test_macos_may_answer_in_two_ways(tmp_path, monkeypatch):
+    from types import SimpleNamespace as Bag
+    monkeypatch.setattr(startup, "DATA", tmp_path)
+    for answer in (True, (True, None), (False, Bag(localizedDescription=lambda: "no"))):
+        monkeypatch.setattr(startup, "_service", lambda: Bag(registerAndReturnError_=lambda _: answer)); assert startup.set_open_at_login(True) is (answer if answer is True else answer[0]) and (tmp_path / "startup.json").exists()

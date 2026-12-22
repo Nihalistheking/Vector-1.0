@@ -118,7 +118,7 @@ class VectorApp(F.NSObject):
         self.talks = YourTalks(config.DATA / "brain" / ".talks")
         self.session.learned_from = self.talks.keep
         self.session.facts.add(re.compile(""), "From your second brain about the user", lambda asked, cloud: recall(self.mind, asked, leave=self.heldBack() if cloud else ()))
-        self.timers, self.timersUp, self.quietAt = Timers(self.timerRang, lambda: AppHelper.callAfter(self.timersChanged)), {}, None
+        self.timers, self.timersUp, self.quietAt, self.spokeAt = Timers(self.timerRang, lambda: AppHelper.callAfter(self.timersChanged)), {}, None, None
         self.session.about_to_speak = self.checkSpeakers
         self.notebook = Notebook(config.DATA / "memory.md")
         self.dropped: tuple[float, list[str]] = (0, [])
@@ -215,7 +215,7 @@ class VectorApp(F.NSObject):
             self.showClaude()
             self.setWake()
             Thread(target=self.startParts, name="parts", daemon=True).start()
-            startup.first_time(self.choices.now["at_login"])
+            Thread(target=startup.first_time, args=(self.choices.now["at_login"],), daemon=True).start()  # on its own, so whatever macOS says, Vector still talks
             if not self.byTheMac:  # when the Mac opens it, it waits quietly for you
                 hour, name = datetime.now().hour, f", {self.choices.call_you}" if self.choices.call_you else ""
                 self.session.announce(f"Good {'morning' if 4 < hour < 12 else 'afternoon' if 11 < hour < 18 else 'evening'}{name}. I'm ready when you are.")
@@ -502,6 +502,9 @@ class VectorApp(F.NSObject):
     def checkSpeakers(self) -> None:
         """Just before Vector talks: could you even hear it? If not, it says so on screen, with a button. Once for each volume you choose."""
         now = speakers()
+        if (now.name, now.volume, now.muted) != self.spokeAt:
+            self.spokeAt = (now.name, now.volume, now.muted)
+            log.info("Speaking through %s at %s%%%s", now.name, "?" if now.volume is None else round(100 * now.volume), ", muted" if now.muted else "")
         if not now.silent:
             self.quietAt = None
         elif self.quietAt != (now.name, now.volume, now.muted) and not os.environ.get("VECTOR_QUIET"):

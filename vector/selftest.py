@@ -117,6 +117,12 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
         found = match > 9
         return found, f"Said a line through {now.name} at {round(100 * (now.volume or 0))}% and {'heard it back' if found else 'did not hear it back'} (match {match:.0f}, {louder:+.0f} dB, {across.argmax() / 16:.0f} ms)"
 
+    def at_start() -> tuple[bool, str]:
+        """Whether macOS will open Vector when it starts. It only looks."""
+        from .core import startup
+        service = startup._service()
+        return service is not None and service.status() == 1, {0: "Not switched on yet", 1: "macOS opens it when your Mac starts", 2: "Waiting for you to allow it in System Settings, under General, Login Items", 3: "macOS can't find Vector's app"}.get(service.status() if service is not None else -1, "macOS didn't offer it")
+
     def brain() -> tuple[bool, str]:
         """What the second brain can reach. It only counts: nothing is opened, and nothing is saved."""
         from .mind.sources import MacFiles, YourCalendar, YourTexts
@@ -128,7 +134,7 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
     if not only:
         yield "Allowed", True, ", ".join(p["title"] for p in permissions.state() if p["on"])
     for what, do in (("Calendar and reminders", week), ("Presses buttons", lambda: with_app("Calculator", "com.apple.calculator", sums)), ("Types", lambda: with_app("TextEdit", "com.apple.TextEdit", typing)),
-                     ("Sees your screen", seeing), ("Reads texts", texts), ("Voice", voice), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
+                     ("Sees your screen", seeing), ("Reads texts", texts), ("Voice", voice), ("Opens with your Mac", at_start), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
         if only in ("", what):
             yield attempt(what, do)
 
