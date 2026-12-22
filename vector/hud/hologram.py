@@ -12,7 +12,7 @@ from .popups import WORDS, Popups
 
 QUIET = bool(os.environ.get("VECTOR_QUIET"))  # runs everything with nothing on screen, for testing at night
 ORB = (520, 240)       # the orb's own small window, with room for words beside it
-KEEP = {"state", "caption", "brain", "claude", "keys", "choices", "alerts", "mac", "today", "permissions", "memory", "messages", "routines", "music", "school", "school_says", "jobs", "plugins", "mind_reading"}  # what a page needs to catch up
+KEEP = {"state", "caption", "brain", "claude", "keys", "choices", "alerts", "mac", "today", "permissions", "memory", "messages", "routines", "music", "school", "school_says", "jobs", "google", "plugins", "mind_reading"}  # what a page needs to catch up
 
 
 def floating(size) -> A.NSPanel:

@@ -37,6 +37,7 @@ from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
 from .ears.wake import Wake
+from .hands.google import ADD as GOOGLE_SIGN_IN, GoogleAccounts
 from .hands import files, keychain, mac, safety, school, texting
 from .hands.approvals import Approvals
 from .hands.browser import Browser
@@ -154,6 +155,9 @@ class VectorApp(F.NSObject):
         self.session.rules = tuple(part.rule for part in self.parts.values() if part.rule)
         if care := self.parts.get("care"):
             care.join(self)
+        self.google = GoogleAccounts(self.hands.browser, config.DATA / "browser")
+        self.partTools, self.partRules = self.hands.extra, self.session.rules
+        self.showGoogle()
         self.loadPlugins()
         self.mailSeen: set[str] | None = None
         self.session.call_you = self.choices.call_you
@@ -377,6 +381,34 @@ class VectorApp(F.NSObject):
             self.night.hold(line)
         else:
             self.session.announce(line)
+
+    # Your other Google accounts
+    @objc.python_method
+    def showGoogle(self, waiting: bool = False) -> list[str]:
+        accounts = self.google.known()
+        self.hands.extra = [*self.partTools, *(self.google.tools() if accounts else [])]
+        self.session.rules = (*self.partRules, *filter(None, [self.google.rule()]))
+        self.hud.hear("google", {"accounts": accounts, "waiting": waiting})
+        return accounts
+
+    @objc.python_method
+    def addGoogleAccount(self) -> None:
+        """Opens Vector's own Chrome at Google's sign-in, and waits for you to close it. What you type there is between you and Google."""
+        before = set(self.google.known())
+        self.hands.browser.show(GOOGLE_SIGN_IN)
+        AppHelper.callAfter(self.showGoogle, True)
+        time.sleep(6)
+        ends = time.monotonic() + 1800
+        while self.hands.browser.on_screen and time.monotonic() < ends:
+            time.sleep(1)
+        time.sleep(1)
+
+        def done() -> None:
+            now = self.showGoogle()
+            self.loadPlugins()  # so Claude gets the new tools right away
+            new = [a for a in now if a not in before]
+            self.session.announce(f"Got it. I can read {'that account' if len(new) == 1 else f'those {len(new)} accounts'} now." if new else "I didn't see a new account. You can try again under Controls.")
+        AppHelper.callAfter(done)
 
     # Work in the background
     @objc.python_method
@@ -676,6 +708,8 @@ class VectorApp(F.NSObject):
             self.loadPlugins()
         elif what == "open_plugins":
             A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "plugins")))
+        elif what == "google_add":
+            Thread(target=self.addGoogleAccount, daemon=True).start()
         elif what == "show_browser":
             Thread(target=self.hands.browser.show, daemon=True).start()
         elif what == "showing":

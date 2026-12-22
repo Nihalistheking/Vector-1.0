@@ -54,6 +54,12 @@ say "clear the screen".
 
 Each of these is a folder in `vector/parts`. `vector/parts/README.md` says how they plug in.
 
+## Other Google accounts
+
+Claude's own Google connection reaches one account. For the rest, press **Add an account** under Controls, sign in yourself in Vector's own Chrome
+window, and close it. Vector can then search Drive in every account and read any Doc, Slides, Sheet or file they can open, plus pages such as
+Classroom. It only reads.
+
 ## Your second brain
 
 Everything Vector knows about you, as notes that link to each other. **Brain** in the app shows them as a map, or as timelines with a
