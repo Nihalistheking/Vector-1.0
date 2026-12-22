@@ -241,3 +241,14 @@ def test_closing_during_a_change_leaves_nothing_running(auto):
     auto.free = 18; auto.retune([])
     auto._ask = lambda *a: (auto.stop(), iter(()))[1]
     assert auto.retune([]) is None and all(c.ended for c in FakeCopy.made) and auto.mode is None
+
+
+def test_every_part_loads():
+    """The app loads some parts by name, so a mistake in one would only show when it opens."""
+    import importlib
+    from pathlib import Path
+    root = Path(__file__).parents[1]
+    names = [str(f.relative_to(root).with_suffix("")).replace("/", ".").removesuffix(".__init__") for f in (root / "vector").rglob("*.py") if f.name != "__main__.py"]
+    assert len(names) > 40
+    for name in names:
+        importlib.import_module(name)

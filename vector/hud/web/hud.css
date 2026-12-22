@@ -142,7 +142,7 @@ svg text{fill:var(--ink);font-family:inherit}
 /* The bottom bar sits on a circle around the sphere too */
 #nav{position:fixed;z-index:4;left:0;right:0;bottom:0;height:82px;display:flex;justify-content:center;align-items:center;gap:4px}
 #nav svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#nav svg path{fill:none;stroke:var(--ice)}
-#nav button{background:none;box-shadow:none;clip-path:none;color:var(--soft);padding:0 18px;transform:translateY(var(--up,0)) rotate(var(--lean,0deg))}#nav button:hover{color:var(--hot);text-shadow:0 0 16px var(--ice)}
+#nav button{position:relative;background:none;box-shadow:none;clip-path:none;color:var(--soft);padding:0 18px;transform:translateY(var(--up,0)) rotate(var(--lean,0deg))}#nav button:hover{color:var(--hot);text-shadow:0 0 16px var(--ice)}
 #nav [aria-current=true]{color:var(--hot);text-shadow:0 0 18px var(--ice)}
 #nav [aria-current=true]::before{content:"";position:absolute;left:16px;right:16px;top:0;height:3px;background:var(--ice);box-shadow:0 0 14px var(--ice)}
 #nav .stop{color:var(--warn)}#nav .stop:hover{color:#fff;text-shadow:0 0 16px var(--warn)}
@@ -208,6 +208,6 @@ input[type=range]{width:100%;height:44px;margin:0}
   .c4,.c5,.c6,.c7,.c8{grid-column:span 12}#nav{overflow-x:auto;background:linear-gradient(transparent,#02101a 30%);gap:0;scrollbar-width:none}#nav button{flex:none;padding:0 12px;transform:none}#nav svg{display:none}
 }
 @media (pointer:coarse){.switch,.people button,.hints button{min-height:44px}.switch::after{top:9px;bottom:9px}}
-@media (max-width:600px){#top{height:auto;padding:14px 16px 0}.window #stage{height:auto}.row>:last-child{white-space:normal}.line{flex-wrap:wrap}.line>.do{margin-left:auto}#nav button{padding:0 8px;font-size:14px}.rules select{min-width:138px}h1{font-size:28px}}
+@media (max-width:600px){#top{height:auto;padding:14px 16px 0}.window #stage{height:auto}.row>:last-child{white-space:normal}.line{flex-wrap:wrap}.line>.do{margin-left:auto}#date{display:none}#nav{justify-content:space-around;padding:0 6px}#nav button{padding:0 5px;font-size:13px}#nav .stop{display:none}#nav [aria-current=true]::before{left:4px;right:4px}.hints button{min-height:36px}.rules select{min-width:138px}h1{font-size:28px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-iteration-count:1!important;transition-duration:.01s!important;transition-delay:0s!important}}
 .calm .eq i{animation-play-state:paused}

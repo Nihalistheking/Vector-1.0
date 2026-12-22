@@ -404,6 +404,7 @@ class Session:
             fill()
 
         working: list[bool] = []
+        elsewhere = False  # True if Claude answered, so the local brain has something to catch up on
         turn.say = say
         waiting = Timer(max(0.1, self.fill_after), fill)
         waiting.daemon = True
@@ -426,6 +427,8 @@ class Session:
             asked = f"[{datetime.now():%-I:%M %p}] {text}"
 
             def ask(pick):
+                nonlocal elsewhere
+                elsewhere = pick.brain.cloud
                 self.bus.send("pick", {"label": pick.label, "why": pick.why, "here": not pick.brain.cloud})
                 if pick.notice:
                     say(pick.notice)
@@ -472,6 +475,8 @@ class Session:
             if text and said and not problem:
                 cut_off = turn.cancel.is_set()
                 self._remember(asked, " ".join(said) if cut_off else "".join(whole).strip(), cut_off, turn.private)
+                if elsewhere:
+                    self.reread()  # in the background, so the next easy question is answered straight away
             self._finish(turn)
 
     def _speak(self, turn: Turn, lines: Queue, said: list[str] | None) -> None:

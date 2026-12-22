@@ -9,6 +9,7 @@ from pathlib import Path
 import AppKit as A
 import Foundation as F
 import WebKit as W
+import objc
 
 WEB = Path(__file__).with_name("web")
 log = logging.getLogger("vector.hud")
@@ -25,6 +26,7 @@ class _Mail(F.NSObject):
 
 class _DropWeb(W.WKWebView):
     """The app window's page, which also takes files you drop on it."""
+    @objc.python_method
     def _files(self, info) -> list[str]:
         only_files = {A.NSPasteboardURLReadingFileURLsOnlyKey: True}
         return [str(u.path()) for u in info.draggingPasteboard().readObjectsForClasses_options_([F.NSURL], only_files) or []]
