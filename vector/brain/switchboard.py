@@ -117,6 +117,14 @@ class Switchboard:
         """Lets the brain fit itself to the memory that's free now. Doesn't hold anything up."""
         return self.brain.retune(messages)
 
+    def quit(self) -> None:
+        """Vector is closing, so don't wait for a brain that's still waking up."""
+        for brain in self.brains.values():
+            try:
+                brain.abandon()
+            except Exception:
+                log.exception("%s didn't close cleanly", brain.label)
+
     def stop(self) -> None:
         with self._lock:
             for brain in self.brains.values():

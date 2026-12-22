@@ -86,11 +86,11 @@ class _Server:
         except OSError:
             return False
 
-    def end(self) -> None:
+    def end(self, patience: float = 5) -> None:
         if self.alive():
             self.process.terminate()
             try:
-                self.process.wait(5)
+                self.process.wait(patience)
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
@@ -157,6 +157,11 @@ class LlamaBrain(Brain):
             except BrainError:
                 self._server = None
                 raise
+
+    def abandon(self) -> None:
+        for server in (self._server, self._next):  # no lock, because loading may be holding it
+            if server:
+                server.end(patience=1.5)
 
     def stop(self) -> None:
         with self._lock:

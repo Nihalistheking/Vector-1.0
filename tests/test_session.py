@@ -46,6 +46,7 @@ class Brains:
     def pick(self, text): return Pick(self, "Fake")
     def start(self): pass
     def stop(self): pass
+    def quit(self): pass
     def prepare(self, messages): self.prepared = messages
     def reply(self, messages, cancel, effort=None):
         self.seen.append(messages)

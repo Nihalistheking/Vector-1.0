@@ -116,6 +116,12 @@ class ClaudeBrain(Brain):
                 log.exception("Claude didn't close cleanly")
             loop.call_soon_threadsafe(loop.stop)
 
+    def abandon(self) -> None:
+        if self._loop:
+            for line in list(self._lines.values()):
+                self._run(line.client.disconnect())
+            time.sleep(.3)
+
     def _run(self, work):
         return asyncio.run_coroutine_threadsafe(work, self._loop)
 

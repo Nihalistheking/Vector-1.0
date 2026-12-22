@@ -115,7 +115,7 @@ class Session:
         self._interrupt()
         self.mic.close()
         self.player.close()
-        self.brains.stop()
+        self.brains.quit()
 
     # The work itself.
     def _work(self) -> None:

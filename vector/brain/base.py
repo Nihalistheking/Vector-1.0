@@ -40,6 +40,10 @@ class Brain(ABC):
     def stop(self) -> None:
         """Free everything it was using."""
 
+    def abandon(self) -> None:
+        """Vector is quitting. Like stop, but never waits for anything that's still loading."""
+        self.stop()
+
     @abstractmethod
     def reply(self, messages: list[dict], cancel: Event, effort: str | None = None) -> Iterator[str]:
         """Yield the answer in pieces, and end quickly once cancel is set. `effort` is how hard to think, if it can choose."""
