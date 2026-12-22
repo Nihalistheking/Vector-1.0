@@ -61,10 +61,18 @@ def menu(path: str, pid: int = 0) -> str:
 
 
 # Windows
+def _windows(app) -> list:
+    """An app's windows. macOS only lists the ones on the desktop you're looking at, so its main window is added in case it's on another."""
+    it = _app(app.processIdentifier())
+    found = list(screen._get(it, "AXWindows") or [])
+    main = screen._window(it)
+    return found if main is None or any(main == w for w in found) else [*found, main]
+
+
 def windows() -> str:
     out = []
     for a in _apps():
-        for w in screen._get(_app(a.processIdentifier()), "AXWindows") or []:
+        for w in _windows(a):
             if title := str(screen._get(w, "AXTitle") or ""):
                 out.append(f"{a.localizedName()}: {title[:90]}{' (minimised)' if screen._get(w, 'AXMinimized') else ''}")
     return "\n".join(out[:60]) or "No windows are open."
@@ -74,7 +82,7 @@ def _find(words: str):
     want = set(re.findall(r"\w+", words.lower()))
     best = (0, None, None)
     for a in _apps():
-        for w in [None, *(screen._get(_app(a.processIdentifier()), "AXWindows") or [])]:
+        for w in [None, *_windows(a)]:
             name = f"{a.localizedName()} {screen._get(w, 'AXTitle') if w is not None else ''}".lower()
             score = len(want & set(re.findall(r"\w+", name))) - (.1 if w is None else 0)
             best = max(best, (score, a, w), key=lambda x: x[0])
