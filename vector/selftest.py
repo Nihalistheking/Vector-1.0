@@ -88,6 +88,19 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
     def seeing() -> tuple[bool, str]:
         return len(screen.picture(safety.BLOCKED_APPS)) > 5000, "Took a picture of the screen, then threw it away"
 
+    def controls(pid: int) -> tuple[bool, str]:
+        """Menus and windows, in TextEdit behind everything else."""
+        from .hands import control
+        control.menu("File > New", pid)
+        time.sleep(1.2)
+        listed = "TextEdit: " in control.windows()
+        control.arrange("left half", pid)
+        time.sleep(.4)
+        window = screen._window(control._app(pid))
+        ok, size = control.AX.AXValueGetValue(screen._get(window, "AXSize"), 2, None)
+        half = A.NSScreen.mainScreen().visibleFrame().size.width / 2
+        return listed and abs(size.width - half) < 40, f"Used a menu, {'saw' if listed else 'missed'} the window, and made it {round(size.width)} wide, where half the screen is {round(half)}"
+
     def voice() -> tuple[bool, str]:
         """Says one line out loud and listens for it with the microphone, so it's sure the sound really came out."""
         import numpy as np
@@ -145,7 +158,7 @@ def checks(only: str = "") -> Iterator[tuple[str, bool, str]]:
     if not only:
         yield "Allowed", True, ", ".join(p["title"] for p in permissions.state() if p["on"])
     for what, do in (("Calendar and reminders", week), ("Presses buttons", lambda: with_app("Calculator", "com.apple.calculator", sums)), ("Types", lambda: with_app("TextEdit", "com.apple.TextEdit", typing)),
-                     ("Sees your screen", seeing), ("Reads texts", texts), ("Voice", voice), ("Opens with your Mac", at_start), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
+                     ("Menus and windows", lambda: with_app("TextEdit", "com.apple.TextEdit", controls)), ("Sees your screen", seeing), ("Reads texts", texts), ("Voice", voice), ("Opens with your Mac", at_start), ("Second brain", brain), ("Works in Finder", lambda: (bool(mac.script('tell application "Finder" to get name of startup disk')), "Finder answered"))):
         if only in ("", what):
             yield attempt(what, do)
 

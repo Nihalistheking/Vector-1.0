@@ -50,7 +50,7 @@ def test_search_covers_every_account(folder): g = GoogleAccounts(Pretend(), fold
 
 def test_it_only_opens_googles_own_pages_and_never_the_sign_in(folder):
     may = lambda u: GoogleAccounts.may_open(u).what; assert may("https://classroom.google.com/h") == "go" and all(may(u) == "never" for u in ("https://accounts.google.com/x", "https://google.com.evil.example/x", "http://mail.google.com", "https://evil.example/google.com"))
-    tools = GoogleAccounts(Pretend(), folder).tools(); assert [t.name for t in tools] == ["google_files_search", "google_file_read", "google_page"] and tools[2].judge(url="https://evil.example", account="x", cloud=True).what == "never"
+    tools = GoogleAccounts(Pretend(), folder).tools(); assert [t.name for t in tools] == ["google_search_all", "google_file_read", "google_page"] and tools[2].judge(url="https://evil.example", account="x", cloud=True).what == "never"
 
 
 def test_nothing_can_be_pressed_or_typed_in_your_google_accounts():
@@ -58,3 +58,10 @@ def test_nothing_can_be_pressed_or_typed_in_your_google_accounts():
     for page in ("Inbox https://mail.google.com/mail/u/1/#inbox", "Essay https://docs.google.com/document/d/x/edit", "https://drive.google.com/drive", "https://accounts.google.com/signin"):
         assert safety.web_press("Next", False, page).what == "never" and safety.web_type("hello", "Search", False, False, True, page).what == "never", page
     assert safety.web_press("Next", False, "Results https://www.google.com/search?q=x").what != "never" and safety.web_press("Turn in", False, "https://classroom.google.com/c/1").what == "never"
+
+
+def test_it_searches_mail_and_calendar_in_every_account_too(folder, monkeypatch):
+    from vector.hands import google
+    monkeypatch.setattr(google.time, "sleep", lambda s: None); b = Pretend(); b.look = lambda script: [[ID, "Bio slides"]] if script is google.RESULTS else ["Ms Hart | Bio slides due"] if script is google.MAIL else ["Bio test, December 23"]
+    said = GoogleAccounts(b, folder).everywhere("bio"); assert said.count("Ms Hart | Bio slides due") == 2 and said.count("Bio test, December 23") == 2 and "In Drive:" in said and any(u.startswith("https://mail.google.com/mail/?authuser=sam%40school.example#search/bio") for u in b.opened)
+    b.opened.clear(); GoogleAccounts(b, folder).everywhere("bio", "school", "gmail"); assert len(b.opened) == 1 and "mail.google.com" in b.opened[0]

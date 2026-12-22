@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 
@@ -22,6 +23,10 @@ OURS = re.compile(r"(?:^|\.)google\.com$")
 LONGEST = 60_000
 RESULTS = """() => { const seen = new Set(), out = []; for (const e of document.querySelectorAll('[data-id]')) { const id = e.dataset.id, name = (e.getAttribute('aria-label') || e.querySelector('[aria-label]')?.getAttribute('aria-label') || e.innerText || '').replace(/\\s+/g, ' ').trim();
   if (id && id.length > 20 && name && !seen.has(id)) { seen.add(id); out.push([id, name.slice(0, 140)]); } } return out.slice(0, 15); }"""
+
+
+MAIL = """() => [...document.querySelectorAll('tr.zA')].filter(r => r.offsetParent).slice(0, 12).map(r => [...['.yW span[email]', '.bog', '.y2', '.xW span[title]'].map(q => r.querySelector(q))].map((e, i) => !e ? '' : i === 0 ? (e.getAttribute('name') || e.innerText) : i === 3 ? e.title : e.innerText).map(s => s.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 260))"""
+EVENTS = """() => [...document.querySelectorAll('[data-eventid]')].slice(0, 12).map(e => (e.getAttribute('aria-label') || e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200)).filter(Boolean)"""
 
 
 def as_account(url: str, account: str) -> str:
@@ -88,6 +93,27 @@ class GoogleAccounts:
             f.flush()
             return files.read(f.name, LONGEST)
 
+    def everywhere(self, words: str, account: str = "", where: str = "everything") -> str:
+        """Drive, Gmail and Calendar, in every account."""
+        parts = []
+        if where in ("everything", "drive"):
+            parts.append("In Drive:\n" + self.search(words, account))
+        for name, url, script in (("gmail", f"https://mail.google.com/mail/#search/{quote(words, safe='')}", MAIL), ("calendar", f"https://calendar.google.com/calendar/r/search?q={quote(words)}", EVENTS)):
+            if where in ("everything", name):
+                parts.append(f"In {name.capitalize()}:\n" + "\n".join(self._list(url, script, who) for who in self._which(account)))
+        return "\n\n".join(parts)[:16_000]
+
+    def _list(self, url: str, script: str, who: str) -> str:
+        try:
+            self._browser.open(as_account(url, who))
+            rows, ends = [], time.monotonic() + 9
+            while not rows and time.monotonic() < ends and "accounts.google.com" not in self._browser.url:
+                time.sleep(.7)  # these pages fill in after they've opened
+                rows = self._browser.look(script)
+        except Trouble as e:
+            return f"{who}: {e}"
+        return "\n".join(f"{who}: {r}" for r in rows) if rows else f"{who}: nothing found"
+
     def search(self, words: str, account: str = "") -> str:
         """Looks through Drive in every account."""
         out = []
@@ -116,12 +142,13 @@ class GoogleAccounts:
     def tools(self) -> list:
         from .toolbox import Tool, text
         which = text("Part of the account's address, such as school or gmail. Leave out to try them all")
-        return [Tool("google_files_search", "Find documents in all of the user's Google accounts at once, including the ones your own Google tools can't reach. Then read one with google_file_read.", {"words": text("What to look for"), "account": which},
-                     self.search, steps=lambda words, **_: f"Searching your Google accounts for “{words[:40]}”", optional=("account",)),
+        return [Tool("google_search_all", "Search Drive, Gmail and Calendar in all of the user's Google accounts at once, including the ones your own Google tools can't reach. Then read a file with google_file_read.",
+                     {"words": text("What to look for"), "account": which, "where": {"type": "string", "enum": ["everything", "drive", "gmail", "calendar"], "description": "Where to look. One place is quicker"}},
+                     self.everywhere, steps=lambda words, **_: f"Searching your Google accounts for “{words[:40]}”", optional=("account", "where")),
                 Tool("google_file_read", "Read a Google Doc, Slides, Sheet or Drive file from any of the user's accounts, given its link. Use it whenever your own Google tools say they can't find or open something.", {"link": text("The file's link"), "account": which},
                      self.read, steps=lambda **_: "Reading that file", optional=("account",)),
                 Tool("google_page", "Open another Google page as one of the user's accounts, such as classroom.google.com or mail.google.com, and read it. Only for reading.", {"url": text("Full address, starting with https://"), "account": text("Part of the account's address")},
                      self.page, lambda url, account="", cloud=True: self.may_open(url), steps=lambda url, account: f"Reading {urlparse(url).hostname}")]
 
     def rule(self) -> str:
-        return f"The user has these Google accounts in your own browser: {', '.join(self.known())}. Your usual Google tools reach only one account, so for anything in the others, or a Google link that won't open, use google_files_search, google_file_read or google_page." if self.known() else ""
+        return f"The user has these Google accounts in your own browser: {', '.join(self.known())}. Your usual Google tools reach only one account, so for anything in the others, or a Google link that won't open, use google_search_all, google_file_read or google_page." if self.known() else ""

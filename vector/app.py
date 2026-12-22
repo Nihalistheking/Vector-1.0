@@ -38,7 +38,7 @@ from .core.session import LISTENING, SPEAKING, Session
 from .ears.mic import Microphone
 from .ears.wake import Wake
 from .hands.google import ADD as GOOGLE_SIGN_IN, GoogleAccounts
-from .hands import files, keychain, mac, safety, school, texting
+from .hands import control, files, keychain, mac, safety, school, texting
 from .hands.approvals import Approvals
 from .hands.browser import Browser
 from .hands.day import Day, for_screen, in_words
@@ -156,7 +156,7 @@ class VectorApp(F.NSObject):
         if care := self.parts.get("care"):
             care.join(self)
         self.google = GoogleAccounts(self.hands.browser, config.DATA / "browser")
-        self.partTools, self.partRules = self.hands.extra, self.session.rules
+        self.partTools, self.partRules = [*self.hands.extra, *control.tools(self.hands)], (*self.session.rules, control.RULE)
         self.showGoogle()
         self.loadPlugins()
         self.mailSeen: set[str] | None = None

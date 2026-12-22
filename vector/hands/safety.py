@@ -76,8 +76,13 @@ def look(app: str, place: str = "", cloud: bool = True, blocked: tuple[str, ...]
     return OK
 
 
+YOURS_TO_ANSWER = {"SecurityAgent", "UserNotificationCenter", "universalAccessAuthWarn", "CoreServicesUIAgent", "loginwindow", "Vector"}  # macOS asking you something, and Vector's own switches
+
+
 def press(label: str, app: str = "", place: str = "") -> Verdict:
     """Clicking something, judged by what's written on it and where it is."""
+    if app in YOURS_TO_ANSWER:
+        return Verdict(NEVER, "that's for you to answer, not me")
     where = f"{app} {place}"
     if _FOREVER.search(label):
         return Verdict(NEVER, "it would delete something for good")

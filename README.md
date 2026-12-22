@@ -18,6 +18,7 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Ask anything | "Why does ice float?" "What's in the news about robotics?" |
 | Your day | "What's next?" "Remind me to start SAT prep at nine" "Set a timer for ten minutes" "Brief me" |
 | Your Mac | "Open Spotify" "Turn it up" "Dark mode" "Tidy my Downloads folder" "What's on my screen?" |
+| Anything on your Mac | "Export this as a PDF" "Put Chrome on the left half" "Which tabs do I have open?" "Turn Wi-Fi off" "Find my note about the lab" "Run my homework shortcut" |
 | Files | "Find my essay on Rome" "Make a study guide from my chapter 9 notes" "Undo that". You can also drop a file on the window |
 | Google | "Any new emails?" "Save that as a Google Doc" |
 | Texts | "Any new texts?" "Text Mom I'm on my way" (it always asks before sending) |
