@@ -260,7 +260,8 @@ class Hands:
             Tool("undo_last", "Take back the last file change Vector made.", {}, self.undo_last, steps=lambda: "Undoing that"),
             Tool("set_volume", "Set the Mac's volume.", {"level": {"type": ["integer", "string"], "description": "0 to 100, or up, down, mute or unmute"}}, lambda level: mac.volume(level if level in ("up", "down", "mute", "unmute") else int(level))),
             Tool("dark_mode", "Turn dark mode on or off.", {"on": {"type": "boolean"}}, lambda on: mac.dark_mode(on)),
-            Tool("music", "Control Spotify.", {"action": {"type": "string", "enum": ["play", "pause", "next", "back", "what"]}}, lambda action: mac.music(action))]
+            Tool("music", "Control Spotify.", {"action": {"type": "string", "enum": ["play", "pause", "next", "back", "what"]}}, lambda action: mac.music(action)),
+            Tool("play_music", "Play a particular song, album, artist or playlist. First find its link with the Spotify search tool.", {"link": text("The Spotify link or URI, such as spotify:track:...")}, lambda link: mac.play(link), steps=lambda link: "Starting the music")]
         if self.day:
             tools += [Tool("add_reminder", "Add a reminder.", {"what": text("What to remember"), "when": text("Local date and time, like 2026-12-24T17:00. Leave out if there isn't one")}, self._remind, steps=lambda what, when="": "Adding a reminder", optional=("when",)),
                       Tool("add_event", "Add something to the calendar.", {"what": text("What it is"), "start": text("Local date and time, like 2026-12-24T17:00"), "end": text("Leave out for one hour")}, self._event, steps=lambda **_: "Adding it to your calendar", optional=("end",))]

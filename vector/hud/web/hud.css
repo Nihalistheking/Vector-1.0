@@ -156,7 +156,7 @@ svg text{fill:var(--ink);font-family:inherit}
 .column{display:flex;flex-direction:column;gap:18px}.split2 .fr .a{stroke-opacity:.42}
 .cols{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;font-weight:400;padding:10px 12px 10px 0;border-bottom:1px solid var(--faint)}thead th{color:var(--soft);font-size:14px;padding-top:0}tbody tr:last-child>*{border-bottom:0}
-td svg{display:block}.scroll{overflow-x:auto}
+td svg{display:block}tr[data-class]{cursor:pointer}tr[data-class]:hover>*{background:rgba(110,215,250,.10);color:var(--hot)}.scroll{overflow-x:auto}
 input[type=range]{width:100%;height:44px;margin:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button[aria-pressed=true]{background:rgba(110,215,250,.34);color:var(--hot);box-shadow:inset 0 0 0 1px var(--ice)}
 #flow{display:block;width:100%;min-width:860px}

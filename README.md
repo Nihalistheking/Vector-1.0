@@ -21,7 +21,8 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Files | "Find my essay on Rome" "Make a study guide from my chapter 9 notes" "Undo that". You can also drop a file on the window |
 | Google | "Any new emails?" "Save that as a Google Doc" |
 | Texts | "Any new texts?" "Text Mom I'm on my way" (it always asks before sending) |
-| School | "What do I need on my chem test to get an A?" |
+| School | "What do I need on my chem test to get an A?" "What if I get 45 out of 50 on my essay?" |
+| Music | "Play Clair de Lune" "Put on something for studying" "Next song" "What's playing?" |
 | Code | "Fix the bug in my robot project" |
 | The web | "Open Gmail in my school account" picks one of your Chrome accounts. "In your own browser, look up…" uses Vector's |
 | Itself | "What can you do?" "Panels off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |

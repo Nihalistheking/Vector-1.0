@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import AppKit as A
@@ -164,6 +165,21 @@ def music(action: str) -> str:
         return f"This is {playing['title']}, by {playing['by']}." if playing else "Nothing's playing."
     script(tell + {"play": "play", "pause": "pause", "next": "next track", "back": "previous track"}[action])
     return {"play": "Playing.", "pause": "Paused.", "next": "Next one.", "back": "Going back."}[action]
+
+
+def play(link: str) -> str:
+    """Plays one song, album, artist or playlist in Spotify."""
+    m = re.search(r"(track|album|artist|playlist)[:/]([A-Za-z0-9]{10,40})", link)
+    if not m:
+        raise Trouble("That isn't a Spotify song, album, artist or playlist.")
+    if not spotify_open():
+        subprocess.run(["/usr/bin/open", "-g", "-b", "com.spotify.client"], check=False, timeout=15)
+        until = time.monotonic() + 12
+        while not spotify_open() and time.monotonic() < until:
+            time.sleep(.4)
+        time.sleep(2)
+    script(f'tell application "Spotify" to play track "spotify:{m[1]}:{m[2]}"')
+    return "Playing."
 
 
 def now_playing() -> dict | None:

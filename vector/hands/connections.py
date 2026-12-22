@@ -7,8 +7,8 @@ import re
 from .safety import ASK, NEVER, OK, Verdict, looks_secret
 
 # Switching these on makes Claude read a lot more for every question, so it's only done when a request needs them.
-NEEDED = re.compile(r"\b(briefing|brief me|catch me up|g-?mail|e-?mails?|inbox|mailbox|unread|google (?:docs?|drive|sheets?|slides?)|(?:my|a|the|new|in) (?:drive|docs?)\b|spreadsheets?|slide ?shows?|presentations?|slide deck|"
-                    r"playlists?|liked songs|study guide|lab report|essay|cheat sheet|flash ?cards|outline|worksheet|write[- ]?up|(?:write|make|create|draft|save) (?:me )?(?:a|an|the|this|it|that|some)?\s?.{0,40}\b(?:document|report|doc|guide|notes|paper|letter|script|speech))\b", re.I)
+NEEDED = re.compile(r"^(?:\[[^\]]*\] )?\W*(?:(?:hey|ok|okay) )?(?:vector\W+)?(?:please |can you |could you )?(?:play|put on|listen to)\b|\b(briefing|brief me|catch me up|g-?mail|e-?mails?|inbox|mailbox|unread|google (?:docs?|drive|sheets?|slides?)|(?:my|a|the|new|in) (?:drive|docs?)\b|spreadsheets?|slide ?shows?|presentations?|slide deck|"
+                    r"playlists?|liked songs|spotify|study guide|lab report|essay|cheat sheet|flash ?cards|outline|worksheet|write[- ]?up|(?:write|make|create|draft|save) (?:me )?(?:a|an|the|this|it|that|some)?\s?.{0,40}\b(?:document|report|doc|guide|notes|paper|letter|script|speech))\b", re.I)
 _READS = ("get", "list", "read", "search", "query", "guide", "download", "export", "refresh")
 _NICE = {"Gmail": "Gmail", "Google_Docs": "a Google Doc", "Google_Drive": "Google Drive", "Google_Sheets": "a Google Sheet", "Google_Slides": "Google Slides", "Spotify": "Spotify", "Claude_Docs": "Claude Docs"}
 

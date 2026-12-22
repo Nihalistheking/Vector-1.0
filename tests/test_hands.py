@@ -144,3 +144,13 @@ def test_stop_ends_the_coding_helper(monkeypatch):
     end = time.monotonic() + 2
     while not got and time.monotonic() < end: time.sleep(.01)
     assert "stopped" in got[0]; gate = _Gate(); assert not gate.shut(); gate.cancel = Event(); assert not gate.shut(); gate.cancel.set(); assert gate.shut(); c.stop()
+
+
+def test_playing_one_particular_thing(monkeypatch):
+    from vector.hands.connections import NEEDED
+    ran = []; monkeypatch.setattr(mac, "script", lambda s: ran.append(s) or ""); monkeypatch.setattr(mac, "spotify_open", lambda: True); h = hands()
+    link = "11dFghVXANMlKmJXsNCbNl"[:22]
+    assert h.do("play_music", {"link": f"https://open.spotify.com/track/{link}?si=x"}) == "Playing." and ran == [f'tell application "Spotify" to play track "spotify:track:{link}"']
+    assert "isn't a Spotify" in h.do("play_music", {"link": 'x" to quit'}) and len(ran) == 1
+    for q in ("[4 PM] Play some Daft Punk", "[4 PM] Vector, put on my study playlist", "Can you play Clair de Lune"): assert NEEDED.search(q), q
+    for q in ("[4 PM] What role did farms play in the economy?", "[4 PM] Explain fair play"): assert not NEEDED.search(q), q
