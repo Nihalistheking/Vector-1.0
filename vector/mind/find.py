@@ -1,0 +1,88 @@
+"""Finds notes by what they say. It knows short forms ("chem"), endings ("tuned", "tuning") and words that mean the same."""
+from __future__ import annotations
+
+import math
+import re
+from bisect import bisect_left
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+
+_STOP = set("a an and are as at be been but by can could did do does for from get got had has have he her him his how i if in into is it its just know let me my of on or our out she so some tell than that the their them then there these they this to up us was we were what when where which who why will with would you your about any more much many really please hey vector think remember thing things going like want need should".split())
+_SAME = {w: group.split()[0] for group in (
+    "grandma grandmother nana granny", "grandpa grandfather", "mom mother mum", "dad father", "robot bot", "essay paper composition", "test exam quiz midterm final", "homework hw assignment worksheet",
+    "professor prof", "picture photo pic image", "movie film", "college university uni", "bike bicycle", "phone cell iphone", "teacher instructor", "friend buddy pal", "birthday bday", "competition contest tournament meet",
+    "math maths", "drift swerve", "music guitar piano song band trumpet violin drums", "code program script software", "internship intern", "trip vacation travel", "car drive driving", "food recipe cook bake") for w in group.split()}
+
+
+def stem(word: str) -> str:
+    for end, least in (("ations", 5), ("ation", 5), ("ings", 4), ("ing", 4), ("ies", 3), ("edly", 4), ("ed", 4), ("es", 4), ("s", 3), ("ly", 4)):
+        if word.endswith(end) and len(word) - len(end) >= least and not word.endswith("ss"):
+            word = word[:-len(end)] + ("y" if end == "ies" else "")
+            break
+    return word[:-1] if len(word) > 4 and word[-1] == word[-2] and word[-1] not in "aeiouls" else word.rstrip("e") if len(word) > 4 else word
+
+
+def words(text: str) -> list[str]:
+    found = [w for w in re.findall(r"[a-z0-9]+", re.sub(r"['’]s?\b", "", text.lower())) if w not in _STOP]
+    return [stem(_SAME.get(w, _SAME.get(stem(w), w))) for w in found]
+
+
+class Finder:
+    """A small search engine over your notes, kept in memory. Names count most, then what a note's about, then its facts."""
+    def __init__(self) -> None:
+        self._where: dict[str, dict[str, float]] = defaultdict(dict)  # word: {note: weight}
+        self._has: dict[str, set[str]] = {}
+        self._size: dict[str, float] = {}
+        self._sorted: list[str] | None = None
+
+    def put(self, id: str, fields: Iterable[tuple[str, float]]) -> None:
+        self.drop(id)
+        count: Counter = Counter()
+        for text, weight in fields:
+            for w in words(text):
+                count[w] += weight
+        for w, n in count.items():
+            self._where[w][id] = n
+        self._has[id], self._size[id], self._sorted = set(count), sum(count.values()), None
+
+    def drop(self, id: str) -> None:
+        for w in self._has.pop(id, ()):
+            self._where[w].pop(id, None)
+            if not self._where[w]:
+                del self._where[w]
+        self._size.pop(id, None)
+        self._sorted = None
+
+    def _forms(self, word: str) -> list[tuple[str, float]]:
+        """The word itself, and longer words it's short for."""
+        forms = [(word, 1.0)] if word in self._where else []
+        if len(word) >= 3:
+            if self._sorted is None:
+                self._sorted = sorted(self._where)
+            i = bisect_left(self._sorted, word)
+            while i < len(self._sorted) and self._sorted[i].startswith(word) and len(forms) < 12:
+                if self._sorted[i] != word:
+                    forms.append((self._sorted[i], .8 if len(word) >= 4 else .5))
+                i += 1
+        return forms
+
+    def search(self, text: str, most: int = 12) -> list[tuple[str, float]]:
+        """(note, score), best first. A score above about 3 means it's really about this."""
+        if not self._size:
+            return []
+        asked, total, usual = list(dict.fromkeys(words(text))), len(self._size), sum(self._size.values()) / len(self._size)
+        score: dict[str, float] = defaultdict(float)
+        hits: dict[str, int] = defaultdict(int)
+        for w in asked:
+            best: dict[str, float] = {}
+            for form, worth in self._forms(w):
+                have = self._where[form]
+                rare = math.log(1 + (total - len(have) + .5) / (len(have) + .5))
+                for id, n in have.items():
+                    best[id] = max(best.get(id, 0), worth * rare * n * 2.2 / (n + 1.2 * (.5 + .5 * self._size[id] / usual)))
+            for id, s in best.items():
+                score[id] += s
+                hits[id] += 1
+        for id in score:
+            score[id] *= .55 + .45 * hits[id] / max(1, len(asked))  # a note that has every word beats one that repeats a single word
+        return sorted(score.items(), key=lambda x: -x[1])[:most]

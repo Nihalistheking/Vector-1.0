@@ -1,0 +1,311 @@
+"""The second brain itself: learning, finding, linking, pruning, and the map."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+from threading import RLock
+
+from ..core.choices import read_file, save_file
+from .find import Finder, words
+from .notes import KINDS, Fact, Note, Shelf, key, tidy_name, today
+from .taste import never
+
+log = logging.getLogger("vector.mind")
+BRANCHES = ("School", "Projects", "People", "Plans", "Ideas", "Interests", "Watched and read", "Conversations")  # to start with; it can grow new ones
+MOST_BRANCHES = 16
+KEEP_PRUNED = 30  # days
+YOU = "You"
+
+
+class Mind:
+    def __init__(self, folder: Path, changed: Callable[[], None] = lambda: None) -> None:
+        self.shelf, self._changed = Shelf(folder), changed
+        self._pile = folder / ".pruned"
+        self._pile_list = folder / ".pruned.json"
+        self._lock = RLock()
+        self._notes: dict[str, Note] = {}
+        self._paths: dict[str, Path] = {}
+        self._stamps: dict[Path, float] = {}
+        self._names: dict[str, str] = {}  # other names: the note's key
+        self._find = Finder()
+        self.reload()
+
+    # Files on disk are the truth, so notes you change by hand count too
+    def reload(self) -> int:
+        """Picks up anything that changed in the folder. Returns how many notes did."""
+        with self._lock:
+            found, n = self.shelf.read_all(), 0
+            for path in [p for p in self._stamps if p not in found]:
+                self._forget(next((k for k, p in self._paths.items() if p == path), ""))
+                self._stamps.pop(path, None)
+                n += 1
+            for path, (stamp, note) in found.items():
+                if self._stamps.get(path) != stamp:
+                    self._keep(note, path, stamp)
+                    n += 1
+            if YOU.lower() not in self._notes:
+                self._save(Note(YOU, "me", "", "Everything starts here.", made=today(), seen=today()))
+            return n
+
+    def _keep(self, note: Note, path: Path, stamp: float) -> None:
+        k = key(note.name)
+        self._notes[k], self._paths[k], self._stamps[path] = note, path, stamp
+        for other in note.also:
+            self._names.setdefault(key(other), k)
+        self._find.put(k, [(note.name, 4), (" ".join(note.also), 4), (note.branch, .6), (note.about, 1.8), *((f.text, 1) for f in note.facts)])
+
+    def _forget(self, k: str) -> None:
+        note = self._notes.pop(k, None)
+        self._paths.pop(k, None)
+        self._find.drop(k)
+        if note:
+            self._names = {a: b for a, b in self._names.items() if b != k}
+
+    def _save(self, note: Note) -> None:
+        k = key(note.name)
+        path = self.shelf.write(note, self._paths.get(k))
+        for old in [p for p in self._stamps if p == self._paths.get(k) and p != path]:
+            del self._stamps[old]
+        self._keep(note, path, path.stat().st_mtime)
+
+    # Looking
+    def __len__(self) -> int:
+        return len(self._notes) - 1
+
+    def get(self, name: str) -> Note | None:
+        k = key(name)
+        return self._notes.get(k) or self._notes.get(self._names.get(k, ""))
+
+    def branches(self) -> dict[str, int]:
+        with self._lock:
+            count: dict[str, int] = {}
+            for n in self._notes.values():
+                if n.branch:
+                    count[n.branch] = count.get(n.branch, 0) + 1
+            return dict(sorted(count.items(), key=lambda x: -x[1]))
+
+    def search(self, text: str, most: int = 12) -> list[tuple[Note, float]]:
+        with self._lock:
+            return [(self._notes[k], s) for k, s in self._find.search(text, most) if k in self._notes]
+
+    def around(self, note: Note) -> dict[str, str]:
+        """Everything linked to it, in either direction."""
+        with self._lock:
+            k = key(note.name)
+            out = {n: how for n, how in note.links.items() if self.get(n)}
+            for other in self._notes.values():
+                for n, how in other.links.items():
+                    if key(n) == k and other.name not in out:
+                        out[other.name] = how
+            return out
+
+    # Learning
+    def _branch(self, wanted: str) -> str:
+        """An existing branch if one fits, or a new one while there's room. Too many and the map stops being readable."""
+        wanted, have = tidy_name(wanted or ""), {key(b): b for b in (*self.branches(), *BRANCHES)}
+        if key(wanted) in have:
+            return have[key(wanted)]
+        close = next((b for k, b in have.items() if set(words(wanted)) & set(words(b))), None)
+        if close or wanted in ("", "Untitled") or len(self.branches()) >= MOST_BRANCHES:
+            return close or "Ideas"
+        return wanted[:1].upper() + wanted[1:]
+
+    def _hub(self, branch: str) -> None:
+        if branch and not self.get(branch):
+            self._save(Note(branch, "branch", branch, "", links={YOU: ""}, made=today(), seen=today()))
+
+    def learn(self, items: list[dict], source: str = "said", when: str = "") -> list[str]:
+        """Adds what was learned, joining it to notes that already exist. Returns the names of the notes it touched."""
+        touched = []
+        with self._lock:
+            for item in items:
+                try:
+                    if name := self._learn(item, source, when or today()):
+                        touched.append(name)
+                except (TypeError, ValueError, AttributeError, OSError):
+                    log.warning("One thing couldn't be saved", exc_info=True)
+        if touched:
+            self._changed()
+        return touched
+
+    def _learn(self, item: dict, source: str, when: str) -> str | None:
+        name = tidy_name(item.get("name", ""))
+        facts = [" ".join(str(f).split())[:320] for f in item.get("facts") or [] if str(f).strip()]
+        facts = [f for f in facts if not never(f)]
+        about = " ".join(str(item.get("about") or "").split())[:400]
+        about = "" if never(about) else about
+        if name == "Untitled" or never(name) or not (facts or about or item.get("file")):
+            return None
+        note = self.get(name)
+        if note is None:
+            kind = item.get("kind") if item.get("kind") in KINDS and item.get("kind") not in ("me", "branch") else "note"
+            branch = self._branch("People" if kind == "person" else item.get("branch", ""))
+            self._hub(branch)
+            note = Note(name, kind, branch, made=when, file=str(item.get("file") or ""))
+        else:
+            note = replace(note, facts=[*note.facts], links={**note.links}, also=[*note.also])
+            if note.kind == "note" and item.get("kind") in ("topic", "person", "class", "project"):
+                note.kind = item["kind"]
+        if about and (not note.about or (len(about) > len(note.about) * 1.3 and note.kind != "me")):
+            note.about = about
+        known = [set(words(f.text)) for f in note.facts]
+        for f in facts:
+            mine = set(words(f))
+            if mine and any(len(mine & k) >= .8 * max(len(mine), len(k)) for k in known):
+                continue  # it already knows this, maybe in other words
+            note.facts.append(Fact(f, when, source))
+            known.append(mine)
+        note.facts = note.facts[-200:]
+        note.seen = max(note.seen or "", when)
+        for other in item.get("links") or []:
+            other_name, how = (other, "") if isinstance(other, str) else (other.get("to", ""), other.get("how", ""))
+            other_name = tidy_name(other_name)
+            if other_name != "Untitled" and key(other_name) != key(name) and not never(other_name):
+                note.links.setdefault(self.get(other_name).name if self.get(other_name) else other_name, str(how)[:80] if how and not never(str(how)) else "")
+        self._save(note)
+        return note.name
+
+    # Pruning. Nothing is ever erased: it waits in the pile, then goes to your Trash.
+    def pruned(self) -> list[dict]:
+        return read_file(self._pile_list, [])
+
+    def prune(self, names: list[str], on: date | None = None) -> list[str]:
+        """Takes notes off the map. Pruning a branch takes everything on it."""
+        with self._lock:
+            chosen = {}
+            for name in names:
+                note = self.get(name)
+                if note and note.kind == "branch":
+                    chosen.update({k: n for k, n in self._notes.items() if n.branch == note.branch})
+                elif note and note.kind != "me":
+                    chosen[key(note.name)] = note
+            pile, day = self.pruned(), (on or date.today()).isoformat()
+            self._pile.mkdir(exist_ok=True)
+            for k, note in chosen.items():
+                keep = self._pile / f"{day} {note.name}.md"
+                n = 2
+                while keep.exists():
+                    keep, n = self._pile / f"{day} {note.name} {n}.md", n + 1
+                path = self._paths[k]
+                path.rename(keep)
+                self._stamps.pop(path, None)
+                self._forget(k)
+                pile.append({"name": note.name, "branch": note.branch, "kind": note.kind, "when": day, "file": keep.name})
+            save_file(self._pile_list, pile)
+        if chosen:
+            self._changed()
+        return [n.name for n in chosen.values()]
+
+    def restore(self, files: list[str]) -> list[str]:
+        """Brings notes back from the pile, with their branch if that went too."""
+        back = []
+        with self._lock:
+            pile = self.pruned()
+            for entry in [e for e in pile if e["file"] in files]:
+                kept = self._pile / entry["file"]
+                if not kept.exists():
+                    pile.remove(entry)
+                    continue
+                from .notes import parse
+                note = parse(kept.read_text(), entry["name"])
+                if self.get(note.name):  # it has been learned again since, so join the two
+                    now = self.get(note.name)
+                    note.facts += [f for f in now.facts if f.text not in {x.text for x in note.facts}]
+                    note.links.update(now.links)
+                if note.kind != "branch":
+                    self._hub(note.branch)
+                self._save(note)
+                kept.unlink()
+                pile.remove(entry)
+                back.append(note.name)
+            save_file(self._pile_list, pile)
+        if back:
+            self._changed()
+        return back
+
+    def sweep(self, to_trash: Callable[[str], object], now: date | None = None) -> int:
+        """What has been in the pile for 30 days goes to the Trash."""
+        with self._lock:
+            pile, late = self.pruned(), ((now or date.today()) - timedelta(days=KEEP_PRUNED)).isoformat()
+            old = [e for e in pile if e["when"] < late]
+            for e in old:
+                if (self._pile / e["file"]).exists():
+                    to_trash(str(self._pile / e["file"]))
+                pile.remove(e)
+            if old:
+                save_file(self._pile_list, pile)
+            return len(old)
+
+    def worth_pruning(self, now: date | None = None, most: int = 12) -> list[dict]:
+        """What it would cut, and why. It never cuts anything itself."""
+        now, out = now or date.today(), []
+        with self._lock:
+            linked = {key(n) for note in self._notes.values() for n in note.links}
+            seen: dict[frozenset, str] = {}
+            for k, n in sorted(self._notes.items(), key=lambda x: x[1].seen or ""):
+                if n.kind in ("me", "branch"):
+                    continue
+                age = (now - date.fromisoformat(n.seen)).days if re.fullmatch(r"\d{4}-\d\d-\d\d", n.seen or "") else 0
+                same = frozenset(words(f"{n.about} {' '.join(f.text for f in n.facts)}"))
+                if n.file and n.file.startswith(("/", "~")) and not Path(n.file).expanduser().exists():
+                    out.append((3, n, "Its file is gone."))
+                elif len(same) > 4 and same in seen:
+                    out.append((2, n, f"Says the same as {seen[same]}."))
+                elif age > 365 and k not in linked and len(n.facts) < 3:
+                    out.append((1, n, f"Hasn't come up in {age // 30} months."))
+                seen.setdefault(same, n.name)
+        return [{"name": n.name, "branch": n.branch, "why": why} for _, n, why in sorted(out, key=lambda x: -x[0])[:most]]
+
+    # The map
+    def graph(self, most: int = 6000) -> dict:
+        """Every note as a star and every link as a thread, the way the screen wants them. You are star number one."""
+        with self._lock:
+            rank = {"me": 0, "branch": 1}
+            chosen = sorted(self._notes.items(), key=lambda x: (rank.get(x[1].kind, 2), -len(x[1].links) - len(x[1].facts), x[1].seen), reverse=False)[:most]
+            at = {k: i for i, (k, _) in enumerate(chosen)}
+            nodes = [{"id": n.name, "name": n.name, "kind": n.kind, "branch": n.branch, "day": _day(n.made or n.seen), "facts": len(n.facts)} for _, n in chosen]
+            links, seen = [], set()
+
+            def tie(a: int, b: int) -> None:
+                if a != b and (min(a, b), max(a, b)) not in seen:
+                    seen.add((min(a, b), max(a, b)))
+                    links.append([a, b])
+            for k, n in chosen:
+                for other in n.links:
+                    j = at.get(key(other), at.get(self._names.get(key(other), "")))
+                    if j is not None:
+                        tie(at[k], j)
+            joined = {i for pair in links for i in pair}
+            for k, n in chosen:
+                i, hub = at[k], at.get(key(n.branch))
+                if n.kind == "branch":
+                    tie(0, i)
+                elif i and hub is not None and (i not in joined or not any(nodes[j]["branch"] == n.branch and j != i for pair in links if i in pair for j in pair)):
+                    tie(hub, i)
+            return {"nodes": nodes, "links": links}
+
+    def details(self, name: str) -> dict | None:
+        note = self.get(name)
+        if not note:
+            return None
+        return {"id": note.name, "about": note.about, "file": note.file, "facts": [{"text": f.text, "when": _nice(f.when), "from": f.source} for f in reversed(note.facts)], "links": self.around(note)}
+
+
+def _day(when: str) -> int:
+    try:
+        return (date.fromisoformat(when) - date(1970, 1, 1)).days
+    except ValueError:
+        return (date.today() - date(1970, 1, 1)).days
+
+
+def _nice(when: str) -> str:
+    try:
+        d = date.fromisoformat(when)
+        return f"{d:%B} {d.day}, {d.year}"
+    except ValueError:
+        return ""
