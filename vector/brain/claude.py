@@ -129,6 +129,11 @@ class ClaudeBrain(Brain):
             log.exception("The Claude sign-in didn't finish")
         return self.check_sign_in()
 
+    def use_plugins(self, servers: dict) -> None:
+        """New plug-ins are picked up by each conversation the next time it's used."""
+        self.servers, self.connections.servers = servers, set(servers)
+        self.tools_changed += 1
+
     # Opening and closing.
     def start(self) -> None:
         with self._lock:

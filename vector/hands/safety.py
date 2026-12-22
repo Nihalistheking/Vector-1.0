@@ -82,6 +82,24 @@ def press(label: str, app: str = "", place: str = "") -> Verdict:
     return OK
 
 
+_LOOKING = re.compile(r"\b(search|find|filter|sort|next|previous|back|continue reading|show|more|go to page|log ?in|sign ?in)\b", re.I)
+
+
+def web_press(label: str, sends: bool, place: str = "") -> Verdict:
+    """Pressing something in Vector's own browser. `sends` is True if it would send off a filled-in form."""
+    verdict = press(label, "", place)
+    if verdict.what == GO and sends and not _LOOKING.search(label):
+        return Verdict(ASK, "it would send what's filled in on that page")
+    return verdict
+
+
+def web_type(text: str, field: str, secure: bool, enter: bool, search: bool, place: str = "") -> Verdict:
+    verdict = type_text(text, field, secure, "", place)
+    if verdict.what == GO and enter and not search:
+        return Verdict(ASK, "pressing Return there could send it")
+    return verdict
+
+
 def type_text(text: str, field: str = "", secure: bool = False, app: str = "", place: str = "") -> Verdict:
     if secure or _SECRET.search(field):
         return Verdict(NEVER, "I never type passwords, codes or card details")
@@ -121,7 +139,13 @@ def keys(combo: str, app: str = "", place: str = "") -> Verdict:
 
 
 def web(url: str) -> Verdict:
-    return OK if re.match(r"https?://[\w.-]+", url, re.I) else Verdict(NEVER, "I only open normal web addresses")
+    if not re.match(r"https?://[\w.-]+", url, re.I):
+        return Verdict(NEVER, "I only open normal web addresses")
+    if is_bank(url.split("?")[0]):
+        return Verdict(NEVER, "it's a banking page, and I stay out of those")
+    if looks_secret(url) or len(url.partition("?")[2]) > 400:  # a page could try to smuggle your things out inside an address
+        return Verdict(ASK, "that address carries a lot of information with it")
+    return OK
 
 
 def file(action: str, path: str | Path, to: str | Path | None = None, home: Path | None = None) -> Verdict:

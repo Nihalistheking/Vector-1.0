@@ -21,10 +21,11 @@ def split(tool: str) -> tuple[str, str] | None:
 
 class Connections:
     def __init__(self) -> None:
+        self.servers: set[str] = set()  # servers from the plugins folder
         self.made: set[str] = set()  # documents Vector made itself, which it may keep working on
 
     def judge(self, tool: str, given: dict) -> Verdict:
-        found = split(tool)
+        found = split(tool) or self._plugin(tool)
         if not found:
             return Verdict(NEVER, "I don't know that tool")
         _, action = found
@@ -47,9 +48,13 @@ class Connections:
             return OK  # still working on its own document
         return Verdict(ASK, "it would change something you already have")
 
+    def _plugin(self, tool: str) -> tuple[str, str] | None:
+        m = re.fullmatch(r"mcp__([\w-]+?)__(.+)", tool)
+        return (m[1], m[2]) if m and m[1] in self.servers else None
+
     def question(self, tool: str, given: dict) -> tuple[str, str]:
         """What to ask out loud, and what to show so you can see exactly what would happen."""
-        name, action = split(tool) or ("", tool)
+        name, action = split(tool) or self._plugin(tool) or ("", tool)
         to = given.get("to") or given.get("toRecipients") or given.get("recipients") or given.get("emailAddress") or ""
         to = ", ".join(map(str, to)) if isinstance(to, list) else str(to)
         said = {"send": "Shall I send this email", "reply": "Shall I send this reply", "forward": "Shall I forward this email", "share": "Shall I share this"}.get(action.split("_")[0])

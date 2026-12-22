@@ -86,6 +86,8 @@ def _hands(said: str, text: str) -> Command | None:
         return Command("remind", raw)
     if m := re.fullmatch(r"(?:quit|close|exit|kill) (?:the |my )?((?:[a-z0-9]+ ?){1,3}?)(?: app)?", digits):
         return Command("quit_app", m[1])
+    if m := re.fullmatch(r"(?:open|pull up|bring up|go to|show me) (?:my )?((?:[a-z0-9]+ ?){1,3}?) (?:in|with|on|using|as|from) (?:my |the )?((?:[a-z0-9]+ ?){1,3}?) (?:chrome |google )?(?:account|profile)", digits):
+        return Command("launch", m[1], m[2])
     if m := re.fullmatch(r"(?:open|launch|start|open up|pull up|bring up|go to|show me|switch to) (?:the |my |up )?((?:[a-z0-9]+ ?){1,3}?)(?: app| website)?", digits):
         return Command("launch", m[1])
     return None

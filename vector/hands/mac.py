@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import difflib
+import json
 import logging
 import re
 import subprocess
@@ -77,7 +78,34 @@ def quit_app(name: str) -> str:
     return f"Closing {app.stem}."
 
 
-def open_site(url: str) -> str:
+def chrome_accounts() -> list[dict]:
+    """Your Chrome accounts: what each is called and which folder it's in. The email is only used to match "my school account"."""
+    try:
+        found = json.loads((Path.home() / "Library/Application Support/Google/Chrome/Local State").read_text())["profile"]["info_cache"]
+        return [{"name": str(v.get("name") or folder), "folder": folder, "email": str(v.get("user_name") or "")} for folder, v in found.items()]
+    except (OSError, KeyError, ValueError, AttributeError):
+        return []
+
+
+def find_account(said: str) -> dict:
+    """The one account that fits. It never guesses between two."""
+    accounts = chrome_accounts()
+    words = [w for w in re.sub(r"[^\w ]", " ", said.lower()).split() if w not in ("my", "the", "account", "chrome", "profile", "google")]
+    exact = [a for a in accounts if a["name"].lower() == " ".join(words)]
+    match = exact or [a for a in accounts if words and all(w in f"{a['name']} {a['email']}".lower() for w in words)]
+    if not match and "school" in words:
+        match = [a for a in accounts if re.search(r"\.edu$|\.k12\.|student|school", a["email"].lower())]
+    if len(match) != 1:
+        names = ", ".join(a["name"] for a in accounts) or "none"
+        raise Trouble(f"I can't tell which Chrome account you mean. You have: {names}.")
+    return match[0]
+
+
+def open_site(url: str, account: str = "") -> str:
+    if account:
+        who = find_account(account)
+        subprocess.run(["/usr/bin/open", "-na", "Google Chrome", "--args", f"--profile-directory={who['folder']}", url], check=False, timeout=15)
+        return f"Opened {re.sub(r'^https?://(?:www[.])?', '', url).split('/')[0]} as {who['name']}."
     A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(url))
     return f"Opened {re.sub(r'^https?://(?:www[.])?', '', url).split('/')[0]}."
 

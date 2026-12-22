@@ -19,7 +19,7 @@ import objc
 import Quartz as Q
 from PyObjCTools import AppHelper
 
-from . import selftest
+from . import plugins, selftest
 from .brain.switchboard import Switchboard
 from .core import commands, config, instant, permissions, when
 from .core.alerts import Alerts, words
@@ -35,6 +35,7 @@ from .ears.mic import Microphone
 from .ears.wake import Wake
 from .hands import keychain, mac, safety, school, texting
 from .hands.approvals import Approvals
+from .hands.browser import Browser
 from .hands.day import Day, for_screen, in_words
 from .hands.inbox import Inbox, Messages, Names, WhatsApp, for_screen as texts_for_screen
 from .hands.timers import Timers, remaining
@@ -116,7 +117,8 @@ class VectorApp(F.NSObject):
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
             self.hands.coder = self.brains.cloud.workshop
-            self.hands.tools = {t.name: t for t in self.hands._tools()}
+        self.hands.browser = Browser(config.DATA / "browser")
+        self.loadPlugins()
         self.mailSeen: set[str] | None = None
         self.session.call_you = self.choices.call_you
         self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
@@ -442,6 +444,12 @@ class VectorApp(F.NSObject):
         elif what == "check" and not (self.checking and self.checking.is_alive()):
             self.checking = Thread(target=self.checkEverything, name="check", daemon=True)
             self.checking.start()
+        elif what == "load_plugins":
+            self.loadPlugins()
+        elif what == "open_plugins":
+            A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "plugins")))
+        elif what == "show_browser":
+            Thread(target=self.hands.browser.show, daemon=True).start()
         elif what == "undo":
             Thread(target=lambda: self.bus.send("caption", self.hands.now("undo_last")), daemon=True).start()
         elif what == "open_memory":
@@ -484,6 +492,16 @@ class VectorApp(F.NSObject):
             found.append(result)
             show(False)
         show(True)
+
+    @objc.python_method
+    def loadPlugins(self) -> None:
+        """Everything in the plugins folder. A broken one is listed under Controls, and stops nothing else."""
+        found, servers, problems = plugins.load(config.ROOT / "plugins")
+        self.hands.plugins = found
+        self.hands.tools = {t.name: t for t in self.hands._tools()}
+        if self.brains.cloud:
+            self.brains.cloud.use_plugins(servers)
+        self.hud.hear("plugins", {"list": [{"name": t.name.replace("_", " "), "about": t.about, "asks": t.judge().what != "go"} for t in found] + [{"name": n, "about": "A server of its own", "asks": True} for n in servers], "problems": problems})
 
     @objc.python_method
     def memoryChanged(self) -> None:
@@ -531,7 +549,9 @@ class VectorApp(F.NSObject):
         do, value, hands = command.do, command.value, self.hands
         if do == "launch":
             if site := mac.SITES.get(value):
-                return hands.now("open_website", url=site)
+                return hands.now("open_website", url=site, account=command.reply)
+            if command.reply:
+                return None
             return hands.now("open_app", name=value) if mac.find_app(value) else None
         if do == "quit_app":
             return hands.now("quit_app", name=value) if mac.find_app(value) else None
@@ -707,6 +727,7 @@ class VectorApp(F.NSObject):
 
     def applicationWillTerminate_(self, _):
         self.wake.stop()
+        self.hands.browser.close()
         self.session.shutdown()
 
 
