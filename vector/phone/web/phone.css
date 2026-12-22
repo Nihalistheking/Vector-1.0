@@ -4,13 +4,13 @@
 html{height:100%;background:#03131d;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{position:fixed;inset:0;margin:0;overflow:hidden;color:var(--ink);background:radial-gradient(130% 60% at 50% 19%,#0b3a52 0,#062231 40%,#020e16 76%,#01060a 100%);font:17px/1.42 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}
-#holo{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#holo{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .3s}.small #holo{opacity:.62}
 h1,h2,p{margin:0;font-weight:400}
 h1{font-size:25px;line-height:1.1;font-weight:300;font-stretch:expanded;color:var(--hot)}
 a{color:var(--ice);text-underline-offset:3px;overflow-wrap:anywhere}
 :focus-visible{outline:2px solid var(--ice);outline-offset:3px}
 button{font:inherit;color:var(--hot);min-height:46px;padding:0 18px;border:0;background:rgba(127,224,255,.16);box-shadow:inset 0 0 0 1px var(--line);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);touch-action:manipulation;-webkit-user-select:none;user-select:none}
-button.main{background:rgba(96,205,245,.34)}button:active{background:rgba(127,224,255,.52)}button:disabled{opacity:.45}
+button:hover{background:rgba(127,224,255,.16)}button.main,button.main:hover{background:rgba(96,205,245,.34)}button:active{background:rgba(127,224,255,.52)}button:disabled{opacity:.45}
 
 /* It fills whatever the keyboard leaves */
 #app{position:fixed;left:0;right:0;top:var(--top,0px);height:var(--high,100%);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
@@ -23,6 +23,8 @@ header{flex:none;display:flex;justify-content:space-between;align-items:flex-sta
 .vector{align-self:flex-start;max-width:96%;padding:2px 0 4px}
 .when{align-self:center;margin:12px 0 2px;font-size:14px;color:var(--soft)}
 .hello{color:var(--soft);display:grid;gap:12px;justify-items:start}.hello button{min-height:44px;color:var(--ink);text-align:left}
+
+.doing{display:grid;color:var(--soft)}.doing div{display:flex;gap:11px;align-items:center}.doing div::before{content:"";flex:none;width:8px;height:8px;background:var(--ice);transform:rotate(45deg);animation:pulse 1.1s ease-in-out infinite alternate}@keyframes pulse{from{opacity:.25}to{opacity:1;box-shadow:0 0 12px var(--ice)}}
 
 /* The same cards as on the Mac */
 .card{position:relative;align-self:stretch;margin:4px 0;padding:15px 17px 17px}
@@ -40,12 +42,12 @@ textarea{flex:1;min-height:46px;max-height:138px;padding:10px 14px;resize:none;d
 textarea::placeholder,input::placeholder{color:#8fbccd}textarea:focus-visible,input:focus-visible{outline-offset:0}
 
 /* On a call */
-#calling{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) 22px calc(env(safe-area-inset-bottom) + 26px);text-align:center;background:radial-gradient(110% 60% at 50% 34%,#0d4663 0,#07283a 42%,#020f18 76%,#01060a 100%)}
+#calling{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) 22px calc(env(safe-area-inset-bottom) + 26px);text-align:center}
 #long{color:var(--soft);font-size:17px;font-variant-numeric:tabular-nums}
 .words{flex:1;display:flex;flex-direction:column;justify-content:flex-start;gap:10px;margin-top:var(--under,58vh);overflow-y:auto;overscroll-behavior:contain}
-#heard{color:var(--soft)}#says{font-size:23px;line-height:1.3;font-weight:300;color:var(--hot);text-wrap:balance}#shown{text-align:left}
+#heard,#says{text-shadow:0 0 5px #02121c,0 0 14px #02121c}#heard{color:var(--soft)}#says{font-size:23px;line-height:1.3;font-weight:300;color:var(--hot);text-wrap:balance}#shown{text-align:left}
 .bar{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:16px}.bar button{min-height:58px;font-size:18px}
-#mute[aria-pressed=true]{background:var(--hot);color:#03202e}#end{background:#b8481f;box-shadow:none;color:#fff}#end:active{background:#d65c2e}
+#mute[aria-pressed=true],#mute[aria-pressed=true]:hover{background:var(--hot);color:#03202e}#end,#end:hover{background:#b8481f;box-shadow:none;color:#fff}#end:active{background:#d65c2e}
 
 /* Pairing */
 #door{position:fixed;left:0;right:0;bottom:0;top:var(--top,0px);height:var(--high,100%);display:flex;flex-direction:column;justify-content:flex-end;padding:0 24px calc(env(safe-area-inset-bottom) + 34px);color:var(--soft)}

@@ -35,11 +35,12 @@
     <div class="mid">
       <div class="corebox"></div>
       <div class="words" aria-live="polite"><p class="you"></p><p class="say"></p></div>
-      <form class="ask"><label for="ask" class="hush">Type to Vector</label><input id="ask" autocomplete="off" placeholder="Type, or hold the sphere"><button>Ask</button></form>
+      <form class="ask"><label for="ask" class="hush">Type to Vector</label><input id="ask" autocomplete="off" placeholder="Type, or hold the sphere"><button>Ask</button><button type="button" data-call>Call</button></form>
       <div class="hints"></div>
     </div>
     <div class="side right" id="right"></div>
   </section>
+  <section class="screen split2" data-name="chat" aria-label="Chat" hidden></section>
   <section class="screen" data-name="mind" aria-label="Second brain" hidden>
     <canvas id="mind" aria-label="A map of your second brain. Use the search box to find a note."></canvas><canvas id="mindtext" aria-hidden="true"></canvas>
     <div class="mindleft"></div><div class="mindright" aria-live="polite" hidden></div><div class="mindbar"></div>

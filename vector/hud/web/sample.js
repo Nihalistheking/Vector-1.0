@@ -2,6 +2,8 @@
 // A made-up school day, so every screen can be seen before anything is connected.
 // The interface says "Sample day" whenever this is showing. Nothing here is real.
 const SAMPLE = {
+  chat: [['you', 'what do i need to bring to bio tomorrow'], ['vector', 'A pencil and your lab notes. The test is at nine in room 214, and it covers units four and five.'], ['you', 'ok make me a study guide for it'], ['vector', 'On it. I’ll text you when it’s ready.'], ['vector', 'Your study guide is done. It’s in Google Drive: https://docs.google.com/document/study-guide']],
+  phone: {on: true, step: 'ready', url: 'https://vector.example.ts.net/', qr: '', code: '', phones: [{name: 'iPhone', since: '2026-12-22'}], here: 1, call: false},
   start: (d => (d.setDate(d.getDate() - (d.getDay() + 6) % 7), d.setHours(16, 14, 0, 0), d))(new Date()),
   today: [{at: '17:00', to: '18:30', what: 'Robotics practice'}, {at: '19:30', to: '20:15', what: 'Algebra review'}, {at: '21:00', to: '21:45', what: 'Start SAT prep'}],
   school: {
@@ -62,6 +64,11 @@ function Pretend(hear, choices, panel) {
     if (what === 'talk' && value) { quiet(); chime('listen'); hear('state', 'listening'); hear('caption', ''); voice(.75); }
     else if (what === 'talk') { const q = TALKS[turn++ % TALKS.length]; chime('heard'); answer(q.ask, q.say(), q.panel, q.work); }
     else if (what === 'ask') { const q = TALKS.find(x => x.key.test(value)); q ? answer(value, q.say(), q.panel, q.work) : answer(value, ['This is only a preview, so I can act out a few questions.', 'The Vector on your Mac can answer that one.'], null); }
+    else if (what === 'chat') {
+      const q = TALKS.find(x => x.key.test(value)), lines = q ? q.say() : ['This is only a preview, so I can act out a few questions.', 'The Vector on your Mac can answer that one.']; hear('chat', ['you', value]); hear('chat', ['state', 'thinking']);
+      lines.forEach((l, i) => later(1100 + i * 700, () => hear('chat', ['piece', `${l} `]))); later(1200 + lines.length * 700, () => { hear('chat', ['done']); hear('chat', ['state', 'idle']); });
+    }
+    else if (what === 'call') { hear('call', value); quiet(); hear('state', value ? 'listening' : 'idle'); voice(value ? .5 : 0); }
     else if (what === 'stop') { quiet(); chime('stop'); panel(null); hear('state', 'stopped'); hear('caption', 'Stopped'); later(1500, () => hear('state', 'idle')); }
     else if (what === 'try') { if (value.say) chime('alert'); hear('alert', value); if (value.say) { later(600, () => { hear('state', 'speaking'); hear('caption', value.say); voice(.7); }); later(1500 + value.say.length * 55, () => { quiet(); hear('state', 'idle'); }); } }
   }};

@@ -165,7 +165,7 @@ class VectorApp(F.NSObject):
         self.chat = Chat(self)
         self.chat.on_mac = lambda what, value: AppHelper.callAfter(self.hud.hear, "chat", [what, value])
         self.approvals.elsewhere = self.chat.where_to_ask
-        self.phone = Phone(self.chat, config.DATA, lambda state: AppHelper.callAfter(self.hud.hear, "phone", state), lambda: self.choices.now["phone_awake"])
+        self.phone = Phone(self.chat, config.DATA, lambda state: AppHelper.callAfter(self.hud.hear, "phone", state), lambda: self.choices.now["phone_awake"], self.session.announce)
         self.wake.hung_up = lambda: AppHelper.callAfter(self.setCall, False, "I hung up, because it went quiet.")
         self.showGoogle()
         self.loadPlugins()

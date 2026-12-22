@@ -30,7 +30,7 @@ setInterval(() => { if (key && !document.hidden && Date.now() - heardAt > 38000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden && key && (!on || Date.now() - heardAt > 16000)) connect(); if (!document.hidden && call) awake(); });
 addEventListener('online', () => key && connect());
 
-const HOW = {idle: 'On your Mac', listening: 'Listening', thinking: 'Thinking', loading: 'Waking up'};
+const HOW = {idle: 'Connected to your Mac', listening: 'Listening', thinking: 'Thinking', loading: 'Waking up'};
 function how(text) { const p = $('#how'); p.className = on ? '' : 'off'; p.textContent = text || (on ? HOW[state] || HOW.idle : tries > 1 ? 'Can’t reach your Mac. Is it awake, with Vector open?' : 'Connecting'); if (!call) holo.state = !on ? 'loading' : state === 'thinking' ? 'thinking' : 'idle'; }
 
 // ---- the chat
@@ -63,7 +63,7 @@ function question(q) {
 const lost = () => how('That didn’t go through. Is your Mac awake?');
 function hello() {
   const e = el('div', 'hello'); e.append(el('p', '', 'Text me anything you’d ask at your Mac, or tap Call and just talk.'));
-  for (const t of ['What’s next today?', 'What’s due tomorrow?', 'Search all my accounts for the bio lab']) { const b = el('button', '', t); b.onclick = () => send(t); e.append(b); } thread.append(e);
+  for (const t of ['What’s next today?', 'What’s due tomorrow?', 'Any new emails?']) { const b = el('button', '', t); b.onclick = () => send(t); e.append(b); } thread.append(e);
 }
 
 const HEAR = {
@@ -150,11 +150,11 @@ $('#pair').addEventListener('submit', async e => {
 
 // ---- where everything goes, with or without the keyboard
 function fit() {
-  const v = window.visualViewport, high = v?.height ?? innerHeight, top = v?.offsetTop ?? 0, typing = innerHeight - high > 140, wide = innerWidth; root.style.setProperty('--high', `${high}px`); root.style.setProperty('--top', `${top}px`); body.classList.toggle('typing', typing);
+  const v = window.visualViewport, high = v?.height ?? innerHeight, top = v?.offsetTop ?? 0, typing = innerHeight - high > 140, wide = innerWidth, follow = near(); root.style.setProperty('--high', `${high}px`); root.style.setProperty('--top', `${top}px`); body.classList.toggle('typing', typing);
   const notch = parseFloat(getComputedStyle(app).paddingTop) || 0;
-  if (call) { const card = $('#shown').childElementCount, r = Math.min(wide * (card ? .17 : .29), high * (card ? .1 : .17), 170), y = notch + high * (card ? .19 : .30); root.style.setProperty('--under', `${Math.round(y + r * 1.62 - notch - 44)}px`); holo.at(wide / 2, y, r); }
+  if (call) { const card = $('#shown').childElementCount, r = Math.min(wide * (card ? .17 : .29), high * (card ? .1 : .17), 170), y = notch + high * (card ? .19 : .30); root.style.setProperty('--under', `${Math.round(Math.min(y + r * 2.42, high * .64) - notch - 50)}px`); holo.at(wide / 2, y, r); }
   else if (!door.hidden) holo.at(wide / 2, top + high * (typing ? .2 : .3), Math.min(wide * .24, high * .13, 130));
-  else { const small = typing || high < 560; root.style.setProperty('--sky', small ? '4px' : '126px'); small ? holo.at(wide / 2, top + notch + 34, 19) : holo.at(wide / 2, top + notch + 108, 52); }
+  else { const small = typing || high < 560; root.style.setProperty('--sky', small ? '4px' : '126px'); body.classList.toggle('small', small); small ? holo.at(wide / 2, top + notch + 34, 20) : holo.at(wide / 2, top + notch + 108, 52); if (follow) down(); }
 }
 let was = 0; new MutationObserver(() => { const n = $('#shown').childElementCount; if (n !== was) { was = n; fit(); } }).observe($('#shown'), {childList: true});
 for (const t of ['resize', 'scroll']) window.visualViewport?.addEventListener(t, fit); addEventListener('resize', fit);

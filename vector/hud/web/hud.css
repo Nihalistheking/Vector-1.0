@@ -216,3 +216,15 @@ input[type=range]{width:100%;height:44px;margin:0}
 @media (max-width:600px){#top{height:auto;padding:14px 16px 0}.window #stage{height:auto}.row>:last-child{white-space:normal}.line{flex-wrap:wrap}.line>.do{margin-left:auto}#date{display:none}#nav{justify-content:space-around;padding:0 6px}#nav button{padding:0 5px;font-size:13px}#nav .stop{display:none}#nav [aria-current=true]::before{left:4px;right:4px}.hints button{min-height:36px}.rules select{min-width:138px}h1{font-size:28px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-iteration-count:1!important;transition-duration:.01s!important;transition-delay:0s!important}}
 .calm .eq i{animation-play-state:paused}
+
+/* Texting Vector, and setting up your phone */
+.split2>.fill{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:18px;align-items:start;-webkit-mask:none;mask:none;overflow:hidden;padding-bottom:12px}
+.chatting{height:100%;min-height:0}.split2>.fill>.column{max-height:100%;overflow:auto}
+#talkbox{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:11px;padding:8px 6px 8px 0;scrollbar-width:thin;scrollbar-color:var(--mid) transparent;font-size:16px;-webkit-user-select:text;user-select:text}#talkbox>:first-child{margin-top:auto}
+.mine,.theirs{white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(78%,620px)}.theirs{color:var(--hot)}
+.mine{align-self:flex-end;padding:8px 15px 9px;color:var(--hot);background:linear-gradient(150deg,rgba(86,205,248,.34),rgba(52,160,205,.22));clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
+.link{display:inline;min-height:0;padding:0;background:none;box-shadow:none;clip-path:none;color:var(--ice);text-decoration:underline;text-underline-offset:3px;text-align:left;overflow-wrap:anywhere}.link:hover{background:none}
+.chatting .ask{width:100%;flex:none}.hot{background:rgba(96,205,245,.36)}.setup{gap:12px}.steps.setup li{display:block;color:var(--soft)}.steps.setup .doing{color:var(--ink)}.setup .chips{margin-top:8px}
+.pairing{display:flex;gap:18px;align-items:flex-start}.pairing img{flex:none;width:148px;height:148px;padding:8px;background:#fff;image-rendering:pixelated}.pairing b{display:block;font-size:34px;letter-spacing:.12em;line-height:1.2;color:var(--hot);font-variant-numeric:tabular-nums}
+@media (max-width:1180px){.split2>.fill{grid-template-columns:minmax(0,1fr);overflow:auto}.chatting{height:56vh;min-height:340px}}
+@media (max-width:980px){.split2>.fill{overflow:visible}}

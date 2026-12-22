@@ -29,13 +29,13 @@ def qr(text: str) -> str:
 
 
 class Phone:
-    def __init__(self, chat: Chat, folder: Path, show: Callable[[dict], None], awake: Callable[[], bool] = lambda: True) -> None:
-        self.chat, self.door, self._show, self._stay_awake = chat, Doorkeeper(folder / "phones.json"), show, awake
+    def __init__(self, chat: Chat, folder: Path, show: Callable[[dict], None], awake: Callable[[], bool] = lambda: True, say: Callable[[str], None] = lambda line: None) -> None:
+        self.chat, self.door, self._show, self._stay_awake, self._say = chat, Doorkeeper(folder / "phones.json"), show, awake, say
         self.on = False
         self.link: dict = {"step": "install", "url": ""}
         self.help, self.busy, self._qr = "", False, ("", "")
         self._server = self._awake = self._watching = None
-        self.door.changed = self.tell
+        self.door.paired = self._paired
 
     # What Controls shows
     def state(self) -> dict:
@@ -50,6 +50,10 @@ class Phone:
 
     def tell(self) -> None:
         self._show(self.state())
+
+    def _paired(self, name: str) -> None:
+        self.tell()
+        self._say(f"{name} is paired. You can text or call me from it now.")
 
     # On and off
     def start(self) -> None:
