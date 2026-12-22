@@ -95,7 +95,7 @@ def press(label: str, app: str = "", place: str = "") -> Verdict:
 _LOOKING = re.compile(r"\b(search|find|filter|sort|next|previous|back|continue reading|show|more|go to page|log ?in|sign ?in)\b", re.I)
 
 
-READ_ONLY = re.compile(r"https?://(?:docs|drive|mail|classroom|calendar|myaccount|accounts|photos|contacts|keep|chat|meet|groups|sites|script|admin)\.google\.com\b", re.I)  # signed in to by you, for reading
+READ_ONLY = re.compile(r"https?://(?:docs|drive|mail|calendar|myaccount|accounts|photos|contacts|keep|chat|meet|groups|sites|script|admin)\.google\.com\b", re.I)  # signed in to by you, for reading. Classroom has its own rule: help, but never hand in
 
 
 def web_press(label: str, sends: bool, place: str = "") -> Verdict:
