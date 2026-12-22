@@ -27,7 +27,7 @@ def server(answer):
 
 def test_reads_a_gradebook():
     fetch, asked = server(BOOK); courses = s.StudentVue("studentvue.example.org/PXP2_Login.aspx", "me", "p<w&d", fetch).courses()
-    assert [c.name for c in courses] == ["Chemistry", "US History", "PE"] and asked[0][0] == "https://studentvue.example.org/Service/PXPCommunication.asmx" and b"p&lt;w&amp;d" in asked[0][1]
+    assert [c.name for c in courses] == ["Chemistry", "US History", "PE"] and asked[0][0] == "https://studentvue.example.org/Service/PXP2Communication.asmx" and len(asked) == 1 and b"p&lt;w&amp;d" in asked[0][1]
     c = courses[0]; assert (c.grade, c.letter, len(c.work)) == (88.4, "B+", 3) and c.work[0].name == "Limiting Reactants & Yield" and c.work[1].percent == 85 and c.work[2].score is None and c.work[2].out_of == 30
 
 
@@ -47,8 +47,10 @@ def test_a_wrong_login_is_never_retried():
 
 
 def test_addresses_are_secure():
-    assert s.tidy_address(" http://StudentVUE.example.org/x ") == "https://studentvue.example.org"
-    for bad in ("", "not an address", "localhost", "10.0.0.1", "javascript:alert(1)"):
+    for typed, kept in ((" http://StudentVUE.example.org ", ""), ("studentvue.example.org/PXP2_Login_Student.aspx?regenerate=true", ""), ("HTTPS://studentvue.example.org/ALCS", "/ALCS"), ("studentvue.example.org/acs/", "/acs"),
+                        ("https://studentvue.example.org/aps_pvue/PXP2_Login.aspx", "/aps_pvue"), ("studentvue.example.org/rt2910/Service/PXPCommunication.asmx", "/rt2910"), ("studentvue.example.org/Home_PXP2.aspx", "")):
+        assert s.tidy_address(typed) == "https://studentvue.example.org" + kept, typed
+    for bad in ("", "not an address", "localhost", "10.0.0.1", "javascript:alert(1)", "a.example.org/x y", "a.example.org/%2e%2e/x"):
         with pytest.raises(s.SchoolTrouble): s.tidy_address(bad)
     with pytest.raises(s.SchoolTrouble, match="isn't secure"): s._fetch("http://example.org")
 
@@ -100,3 +102,19 @@ def test_a_new_kind_of_work_still_counts():
     """The first test of the term: only homework has scores so far, but tests are worth 60%."""
     c = s.Course("Bio", 95.0, weights={"Tests": (60, 0, 0), "Homework": (40, 95, 100)}); start, each = s.what_if(c)
     assert start == pytest.approx(38) and start + each * 90 == pytest.approx(92) and s.what_if(c, 0) is None
+
+
+def test_older_servers_still_work_and_a_wrong_password_is_only_sent_once():
+    def only(name, answer):
+        asked = []
+        def fetch(url, body=None, headers=None):
+            asked.append(url)
+            if name not in url: raise s.SchoolTrouble("not there")
+            return f"<x><ProcessWebServiceRequestResult>{escape(answer)}</ProcessWebServiceRequestResult></x>"
+        return fetch, asked
+    fetch, asked = only("/PXPCommunication", BOOK); assert len(s.StudentVue("a.example.org/dist", "u", "p", fetch).courses()) == 3 and asked == [f"https://a.example.org/dist/Service/{n}.asmx" for n in ("PXP2Communication", "PXPCommunication")]
+    fetch, asked = only("PXP", '<RT_ERROR ERROR_MESSAGE="Invalid user id or password"/>')
+    with pytest.raises(s.WrongLogin): s.StudentVue("a.example.org", "u", "p", fetch).courses()
+    assert len(asked) == 1, "so a wrong password can't count twice against you"
+    fetch, asked = only("nowhere", "")
+    with pytest.raises(s.SchoolTrouble, match="not there"): s.StudentVue("a.example.org", "u", "p", fetch).courses()

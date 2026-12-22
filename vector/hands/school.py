@@ -71,36 +71,57 @@ def _fetch(url: str, body: bytes | None = None, headers: dict | None = None, con
 
 
 def tidy_address(typed: str) -> str:
-    """"studentvue.myschool.org/PXP2_Login.aspx" -> "https://studentvue.myschool.org\""""
+    """"studentvue.myschool.org/PXP2_Login_Student.aspx?regenerate=true" -> "https://studentvue.myschool.org".
+
+    Many districts share a server and have their own name at the end, as in "sis.county.org/ourdistrict", so that part is kept.
+    """
     typed = typed.strip()
     found = urlparse(typed if "://" in typed else f"https://{typed}")
-    host = found.hostname or ""
+    host = (found.hostname or "").lower()
     if not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", host):
         raise SchoolTrouble("That doesn't look like a web address.")
-    return f"https://{host}"
+    kept = []
+    for part in found.path.split("/"):
+        if re.search(r"\.(?:aspx|asmx|html?)$|^PXP\d*_|^service$", part, re.I):
+            break  # from here on it's a page, not part of the address
+        if part and not re.fullmatch(r"[\w.~-]{1,60}", part):
+            raise SchoolTrouble("That doesn't look like a web address.")
+        kept += [part] if part else []
+    return "https://" + "/".join([host, *kept])
 
 
 class StudentVue:
     """Asks for your gradebook the same way the StudentVUE phone app does."""
+    SERVICES = ("PXP2Communication", "PXPCommunication")  # the current one, then the one older servers have
+
     def __init__(self, address: str, user: str, password: str, fetch=_fetch) -> None:
-        self._url, self._user, self._password, self._get = f"{tidy_address(address)}/Service/PXPCommunication.asmx", user, password, fetch
+        self._address, self._user, self._password, self._get = tidy_address(address), user, password, fetch
 
     def _ask(self, method: str, wants: str = "") -> ET.Element:
         body = ('<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>'
                 f'<ProcessWebServiceRequest xmlns="http://edupoint.com/webservices/"><userID>{escape(self._user)}</userID><password>{escape(self._password)}</password>'
                 f'<skipLoginLog>0</skipLoginLog><parent>0</parent><webServiceHandleName>PXPWebServices</webServiceHandleName><methodName>{method}</methodName>'
                 f'<paramStr>{escape(f"<Parms><ChildIntID>0</ChildIntID>{wants}</Parms>")}</paramStr></ProcessWebServiceRequest></soap:Body></soap:Envelope>')
-        raw = self._get(self._url, body.encode(), {"Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://edupoint.com/webservices/ProcessWebServiceRequest"})
-        found = re.search(r"<ProcessWebServiceRequestResult[^>]*>(.*?)</ProcessWebServiceRequestResult>", raw, re.S)
-        if not found:
-            raise SchoolTrouble("StudentVUE sent back something I don't understand.")
-        root = _xml(unescape(found[1]))
+        root = _xml(unescape(self._send(body.encode())))
         if root.tag == "RT_ERROR":
             said = root.get("ERROR_MESSAGE", "")
             if re.search(r"invalid|incorrect|password|user", said, re.I):
                 raise WrongLogin("StudentVUE didn't accept that login. I won't try it again until you change it.")
             raise SchoolTrouble("StudentVUE couldn't answer just now.")
         return root
+
+    def _send(self, body: bytes) -> str:
+        """The first service that answers at all is the one. An answer of any kind, such as a wrong password, is never tried again elsewhere."""
+        problem = SchoolTrouble("StudentVUE sent back something I don't understand.")
+        for service in self.SERVICES:
+            try:
+                raw = self._get(f"{self._address}/Service/{service}.asmx", body, {"Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://edupoint.com/webservices/ProcessWebServiceRequest"})
+            except SchoolTrouble as e:
+                problem = e
+                continue
+            if found := re.search(r"<ProcessWebServiceRequestResult[^>]*>(.*?)</ProcessWebServiceRequestResult>", raw, re.S):
+                return found[1]
+        raise problem
 
     def courses(self) -> list[Course]:
         return read_gradebook(self._ask("Gradebook"))
