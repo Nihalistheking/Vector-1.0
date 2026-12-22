@@ -1,0 +1,50 @@
+"""What you choose inside the app. It sits on top of settings.toml, in data/, and stays on this Mac."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+CORNERS = ("bottom_right", "bottom_left", "top_right", "top_left")
+
+
+def save_file(path: Path, data) -> None:
+    """Writes the whole file or nothing, readable only by you."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_suffix(".new")
+    fresh.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    os.chmod(fresh, 0o600)
+    fresh.replace(path)
+
+
+def read_file(path: Path, otherwise):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return otherwise
+
+
+class Choices:
+    def __init__(self, path: Path, settings: dict) -> None:
+        self._path = path
+        self.now = {"panels": True, "name": str(settings["brain"].get("call_you", "")).strip(), "use_name": True,
+                    "sounds": True, "calm": False, "corner": settings["screen"].get("corner", "bottom_right"), "sample": False}
+        for key, value in read_file(path, {}).items():
+            if self._fits(key, value):
+                self.now[key] = value
+
+    def _fits(self, key: str, value) -> bool:
+        if key == "corner":
+            return value in CORNERS
+        return key in self.now and type(value) is type(self.now[key]) and (key != "name" or len(value) <= 40)
+
+    def set(self, key: str, value) -> bool:
+        if not self._fits(key, value):
+            return False
+        self.now[key] = value
+        save_file(self._path, self.now)
+        return True
+
+    @property
+    def call_you(self) -> str:
+        return self.now["name"] if self.now["use_name"] else ""

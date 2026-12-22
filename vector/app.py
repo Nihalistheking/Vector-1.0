@@ -1,0 +1,292 @@
+"""Plugs the modules together and runs the Mac side: windows, menus, permissions and timers."""
+from __future__ import annotations
+
+import logging
+import signal
+from logging.handlers import RotatingFileHandler
+from threading import Thread
+
+import AppKit as A
+import AVFoundation as AV
+import Foundation as F
+import objc
+from PyObjCTools import AppHelper
+
+from .brain.switchboard import Switchboard
+from .core import commands, config
+from .core.alerts import Alerts, words
+from .core.bus import Bus
+from .core.choices import Choices
+from .core.mac import MacStats
+from .core.registry import build
+from .core.session import LISTENING, SPEAKING, Session
+from .ears.mic import Microphone
+from .keys.hotkeys import Hotkeys
+from .keys.logic import KeyLogic
+from .voice.chimes import Chimes
+from .voice.player import Player
+
+log = logging.getLogger("vector")
+KEY_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+
+
+def set_up_logs() -> None:
+    folder = config.ROOT / "logs"
+    folder.mkdir(exist_ok=True)
+    file = RotatingFileHandler(folder / "vector.log", maxBytes=1_000_000, backupCount=2)
+    logging.basicConfig(level=logging.INFO, handlers=[file, logging.StreamHandler()],
+                        format="%(asctime)s %(name)s: %(message)s")
+
+
+def every(seconds: float, do) -> F.NSTimer:
+    return F.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(seconds, True, do)
+
+
+class VectorApp(F.NSObject):
+    def applicationDidFinishLaunching_(self, _):
+        self.settings = s = config.load()
+        self.choices = Choices(config.ROOT / "data" / "choices.json", s)
+        self.alerts = Alerts(config.ROOT / "data" / "alerts.json")
+        self.hud = build("screen", s["screen"])
+        self.hud.tell = self.told
+        self.hud.start()
+        self.hud.hear("choices", self.choices.now)
+        self.hud.hear("alerts", self.alerts.rules)
+        self.chimes, self.stats = Chimes(), MacStats()
+        self.state, self.reading = "loading", None
+
+        self.bus = Bus()
+        self.mic, self.player = Microphone(), Player()
+        self.brains = Switchboard(s)
+        self.session = Session(s, self.bus, build("ears", s["ears"]), build("voice", s["voice"]), self.brains,
+                               self.mic, self.player)
+        self.session.before = self.answerAtOnce
+        self.session.call_you = self.choices.call_you
+        self.bus.on("state", lambda name: AppHelper.callAfter(self.changed, name))
+        self.bus.on("brain", lambda _: AppHelper.callAfter(self.markBrain))
+        for topic in ("caption", "heard", "said", "mode"):
+            self.bus.on(topic, lambda value, topic=topic: AppHelper.callAfter(self.hud.hear, topic, value))
+        self.keys = Hotkeys(KeyLogic(s["keys"]["talk"], s["keys"]["stop"], self.session.talk_down, self.session.talk_up,
+                                     self.session.talk_abort, self.session.stop))
+        self.makeMenuBar()
+        self.makeStatusMenu()
+        self.askPermissions()
+        every(1 / 20, self.tick)
+        every(2.5, self.readStats)
+        every(0.5, lambda _: None)  # lets Control-C work
+        every(20, lambda _: self.session.retune())
+        F.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(
+            self, "screensChanged:", A.NSApplicationDidChangeScreenParametersNotification, None)
+        self.hud.open()
+        self.session.load()
+
+    # What happens to Vector.
+    @objc.python_method
+    def changed(self, state: str) -> None:
+        before, self.state = self.state, state
+        self.hud.hear("state", state)
+        if state == LISTENING or state == "stopped":
+            self.chime("listen" if state == LISTENING else "stop")
+        elif state == "thinking" and before == LISTENING:
+            self.chime("heard")
+        elif state == "idle" and before == "loading":
+            self.chime("open")
+
+    @objc.python_method
+    def chime(self, name: str) -> None:
+        if self.choices.now["sounds"]:
+            self.chimes.play(name)
+
+    @objc.python_method
+    def tick(self, _) -> None:
+        source = {LISTENING: self.mic, SPEAKING: self.player}.get(self.session.state)
+        self.hud.hear("level", source.level if source else 0.0)
+
+    @objc.python_method
+    def readStats(self, _) -> None:
+        if self.hud.showing and not (self.reading and self.reading.is_alive()):
+            self.reading = Thread(target=lambda: AppHelper.callAfter(self.hud.hear, "mac", self.stats.read()), daemon=True)
+            self.reading.start()
+
+    @objc.python_method
+    def notify(self, who: str, app: str, text: str) -> None:
+        """Someone got in touch. Your alert list decides what happens."""
+        how = self.alerts.decide(who, app)
+        if how == "ignore":
+            return
+        self.hud.hear("alert", {"who": who, "app": app, "text": text, "how": how})
+        if line := words(who, app, text, how):
+            self.chime("alert")
+            self.session.announce(line)
+
+    # What you press or type on screen.
+    @objc.python_method
+    def told(self, what: str, value) -> None:
+        if what == "talk":
+            (self.session.talk_down if value else self.session.talk_up)()
+        elif what == "ask" and str(value).strip():
+            self.session.ask(str(value).strip()[:4000])
+        elif what == "stop":
+            self.session.stop()
+        elif what == "choice":
+            self.choose(str(value["key"]), value["value"])
+        elif what == "alerts":
+            try:
+                self.alerts.save(value)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                log.warning("The alert list wasn't saved, because part of it didn't make sense")
+                self.hud.hear("alerts", self.alerts.rules)
+        elif what == "try":
+            self.notify(str(value["who"])[:60], str(value["app"])[:30], str(value["text"])[:500])
+        elif what == "open_keys":
+            self.openKeySettings_(None)
+
+    @objc.python_method
+    def choose(self, key: str, value) -> None:
+        if self.choices.set(key, value) and key in ("name", "use_name"):
+            self.session.call(self.choices.call_you)
+        self.hud.hear("choices", self.choices.now)
+        self.panelItem.setState_(self.choices.now["panels"])
+
+    @objc.python_method
+    def answerAtOnce(self, text: str) -> str | None:
+        """Runs on the conversation's thread, so anything on screen is passed to the main one."""
+        command = commands.spot(text)
+        if command is None:
+            return None
+        if command.do == "stop":
+            self.session.stop()
+        elif command.do == "panels":
+            AppHelper.callAfter(self.choose, "panels", command.value)
+        elif command.do == "open":
+            AppHelper.callAfter(self.hud.open, command.value)
+        return command.reply
+
+    # Permissions and menus.
+    @objc.python_method
+    def askPermissions(self) -> None:
+        AV.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
+            AV.AVMediaTypeAudio, lambda ok: log.info("Microphone allowed: %s", bool(ok)))
+        allowed = self.keys.start()
+        self.hud.hear("keys", bool(allowed))
+        self.keyItem.setHidden_(bool(allowed))
+        if not allowed:
+            self.keys.ask_permission()
+            log.info("Waiting for Input Monitoring permission")
+
+            def retry(timer):
+                if self.keys.start():
+                    timer.invalidate()
+                    self.keyItem.setHidden_(True)
+                    self.hud.hear("keys", True)
+
+            every(2, retry)
+
+    @objc.python_method
+    def makeMenuBar(self) -> None:
+        bar = A.NSMenu.alloc().init()
+
+        def menu(title: str, *entries) -> None:
+            inside = A.NSMenu.alloc().initWithTitle_(title)
+            for entry in entries:
+                if entry is None:
+                    inside.addItem_(A.NSMenuItem.separatorItem())
+                else:
+                    inside.addItemWithTitle_action_keyEquivalent_(*entry)
+            bar.addItemWithTitle_action_keyEquivalent_(title, None, "").setSubmenu_(inside)
+
+        menu("Vector", ("About Vector", "orderFrontStandardAboutPanel:", ""), None, ("Hide Vector", "hide:", "h"),
+             ("Quit Vector", "terminate:", "q"))
+        menu("Edit", ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), None, ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+             ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"))
+        menu("Window", ("Open Vector", "openVector:", "0"), ("Minimize", "performMiniaturize:", "m"),
+             ("Close", "performClose:", "w"))
+        A.NSApp.setMainMenu_(bar)
+
+    @objc.python_method
+    def makeStatusMenu(self) -> None:
+        self.item = A.NSStatusBar.systemStatusBar().statusItemWithLength_(A.NSVariableStatusItemLength)
+        self.item.button().setImage_(
+            A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("circle.circle.fill", "Vector"))
+        menu = A.NSMenu.alloc().init()
+
+        def add(title, action, key=""):
+            entry = menu.addItemWithTitle_action_keyEquivalent_(title, action, key)
+            entry.setTarget_(self)
+            return entry
+
+        self.keyItem = add("Allow the talk key…", "openKeySettings:")
+        self.keyItem.setHidden_(True)
+        add("Open Vector", "openVector:")
+        self.talkItem = add("Start talking", "toggleTalk:")
+        add("Stop everything", "stopAll:")
+        menu.addItem_(A.NSMenuItem.separatorItem())
+        self.panelItem = add("Panels over your desktop", "togglePanels:")
+        self.panelItem.setState_(self.choices.now["panels"])
+        menu.addItem_(A.NSMenuItem.separatorItem())
+        self.brainItems = {}
+        for name, brain in self.brains.brains.items():
+            title = brain.label if brain.label.lower() == name else f"{name.capitalize()}: {brain.label}"
+            entry = add(title, "pickBrain:")
+            entry.setRepresentedObject_(name)
+            self.brainItems[name] = entry
+        menu.addItem_(A.NSMenuItem.separatorItem())
+        add("Open settings file", "openSettings:")
+        add("Quit Vector", "quit:", "q")
+        menu.setDelegate_(self)
+        self.item.setMenu_(menu)
+        self.markBrain()
+
+    @objc.python_method
+    def markBrain(self) -> None:
+        for name, entry in self.brainItems.items():
+            entry.setState_(A.NSControlStateValueOn if name == self.brains.active else A.NSControlStateValueOff)
+        self.hud.hear("brain", self.brains.brain.label)
+
+    def menuWillOpen_(self, _):
+        self.talkItem.setTitle_("Finish talking" if self.session.state == LISTENING else "Start talking")
+
+    def openVector_(self, _):
+        self.hud.open()
+
+    def applicationShouldHandleReopen_hasVisibleWindows_(self, _, visible):
+        self.hud.open()
+        return True
+
+    def toggleTalk_(self, _):
+        (self.session.talk_up if self.session.state == LISTENING else self.session.talk_down)()
+
+    def togglePanels_(self, _):
+        self.choose("panels", not self.choices.now["panels"])
+
+    def stopAll_(self, _):
+        self.session.stop()
+
+    def pickBrain_(self, sender):
+        self.session.use_brain(str(sender.representedObject()))
+
+    def openSettings_(self, _):
+        A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(str(config.ROOT / "settings.toml")))
+
+    def openKeySettings_(self, _):
+        A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(KEY_SETTINGS))
+
+    def screensChanged_(self, _):
+        self.hud.hear("choices", self.choices.now)  # puts the orb back in its corner
+
+    def quit_(self, _):
+        A.NSApp.terminate_(None)
+
+    def applicationWillTerminate_(self, _):
+        self.session.shutdown()
+
+
+def main() -> None:
+    set_up_logs()
+    app = A.NSApplication.sharedApplication()
+    app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
+    delegate = VectorApp.alloc().init()
+    app.setDelegate_(delegate)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: A.NSApp.terminate_(None))
+    AppHelper.runEventLoop(installInterrupt=False)

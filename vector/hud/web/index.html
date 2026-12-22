@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vector</title>
+<meta name="claude:search" content="A working preview of Vector, a personal Mac voice assistant with a Jarvis-style holographic interface. Hold the glowing particle sphere to talk, see panels float over a desktop, step through how a request travels, and edit who can interrupt you. Ice blue on near black, with school, calendar and task panels filled with sample data.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="hud.css">
+</head>
+<body class="window">
+<div id="veil" aria-hidden="true"></div>
+<canvas id="holo" aria-hidden="true"></canvas>
+<svg id="wires" aria-hidden="true"></svg>
+
+<header id="top">
+  <div id="time"><b id="clock">Vector</b><span id="date"></span></div>
+  <svg id="scale" role="img" aria-label="Your day"></svg>
+  <div id="status"></div>
+</header>
+
+<main id="stage">
+  <section class="screen" data-name="home" aria-label="Home">
+    <div class="side left" id="left"></div>
+    <div class="mid">
+      <div class="corebox"></div>
+      <div class="words" aria-live="polite"><p class="you"></p><p class="say"></p></div>
+      <form class="ask"><label for="ask" class="hush">Type to Vector</label><input id="ask" autocomplete="off" placeholder="Type, or hold the sphere"><button>Ask</button></form>
+    </div>
+    <div class="side right" id="right"></div>
+  </section>
+  <section class="screen split2" data-name="school" aria-label="School" hidden></section>
+  <section class="screen split2" data-name="workflow" aria-label="Workflow" hidden></section>
+  <section class="screen split2" data-name="alerts" aria-label="Alerts" hidden></section>
+  <section class="screen split2" data-name="controls" aria-label="Controls" hidden></section>
+</main>
+
+<button id="core" aria-label="Hold to talk to Vector"></button>
+<nav id="nav" aria-label="Screens"></nav>
+<div id="cards" aria-live="polite"></div>
+
+<script src="core.js"></script>
+<script src="sample.js"></script>
+<script src="hud.js"></script>
+</body>
+</html>

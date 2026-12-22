@@ -1,0 +1,47 @@
+# Vector's settings. Change a value, then restart Vector.
+# Every "engine" line picks a module. Swap a part by changing its engine.
+
+[keys]
+talk = "right_option"      # hold to talk: right_option, right_command or right_control
+stop = "control+escape"    # stops everything
+min_hold_seconds = 0.25    # shorter presses are ignored
+
+[ears]
+engine = "parakeet"
+model = "models/parakeet-v2"
+
+[voice]
+engine = "kokoro"
+model = "models/kokoro"
+voice = "bm_george"        # British: bm_george, bm_daniel, bm_fable, bm_lewis, bf_emma, bf_isabella, bf_alice, bf_lily
+speed = 1.05
+volume = 2.0               # how loud its voice is, before your Mac's own volume
+
+[screen]
+engine = "hologram"        # "none" runs Vector with nothing on screen
+size = 92                  # how big the orb is
+captions = true            # shows what Vector says beside the orb
+# The rest, such as panels, sounds and the orb's corner, is under Controls in the app.
+
+[brain]
+active = "local"           # which of the brains below to start with
+call_you = "Nihal"         # until you change it under Controls in the app
+fill_silence_after = 2.0   # says "let me think" if an answer takes longer than this. 0 turns it off
+remember_turns = 12        # how many back-and-forths it keeps in mind
+
+[brains.local]
+engine = "llama"
+label = "Qwen4 35B"
+model = "models/qwen4-35b/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+vision = "models/qwen4-35b/mmproj-Qwen4-35B-A3B-BF16.gguf"
+use_vision = false         # turned on in phase 2, for screenshots
+needs_gb = 16.5            # for its quickest mode
+memory = "auto"            # speeds up when memory is free, and gives it back when your apps need it
+context = 8192
+thinking = "off"           # low, high or xhigh make it slower to answer
+guess_ahead = 3            # predicts a few words at a time, about a third faster
+temperature = 0.6          # higher is more playful, lower is more careful
+
+[brains.claude]
+engine = "claude"
+label = "Claude"

@@ -1,0 +1,387 @@
+"""The conversation: listen, think, speak, and stop the moment you say so.
+
+This file only knows the interfaces in ears/, voice/ and brain/, never a specific engine.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime
+from queue import Queue
+from threading import Event, Lock, Thread, Timer
+
+from ..brain.base import BrainError
+from ..ears.base import SAMPLE_RATE
+from .bus import Bus
+from .text import Sentences, speakable, without_working
+
+log = logging.getLogger("vector.session")
+
+IDLE, LISTENING, THINKING, SPEAKING, STOPPED, LOADING = "idle", "listening", "thinking", "speaking", "stopped", "loading"
+
+PERSONA = """You are Vector, a personal voice assistant on the user's Mac. You are calm, polite and British, with a light dry wit, like a trusted butler who happens to be brilliant.
+
+Everything you write is read aloud, so:
+- Answer in one to three short sentences unless the user asks for more.
+- Use plain spoken English. No lists, headings, symbols, links, code or emoji.
+- Say numbers, dates and times the way a person would.
+
+You run on this Mac. You remember everything said earlier in this conversation, so use it freely when asked.
+
+In this version you can only talk. You can't yet open apps, play music, see the screen, browse the web, read email or calendars, check grades, set reminders or write to files. If asked for one of those, say briefly that you can't do it yet. Never claim you did something on the computer. If you are unsure of a fact, say so.
+
+If a question involves any maths, science calculation or logic, always work it out first in brief notes inside <work> and </work>, even if it looks easy: name the rule or formula, then do each step. The user never hears the notes. After </work>, give only the spoken answer, in words. For example:
+<work>Power rule: the integral of x^n is x^(n+1)/(n+1). For x^3 that is x^4/4 + C.</work>The integral of x cubed is x to the fourth over four, plus a constant.
+For everything else, answer straight away without <work>."""
+
+
+FILLERS = ["Let me work that out.", "Let me see.", "One moment.", "Let me think."]
+
+
+class Turn:
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.has_words = False  # something is on its way to the speakers
+        self.cancel = Event()
+        self.marks: dict[str, float] = {}
+
+    def mark(self, name: str) -> None:
+        self.marks.setdefault(name, time.monotonic())
+
+
+class Session:
+    def __init__(self, settings: dict, bus: Bus, ears, voice, brains, mic, player) -> None:
+        self.bus, self.ears, self.voice, self.brains, self.mic, self.player = bus, ears, voice, brains, mic, player
+        self.min_hold = float(settings["keys"].get("min_hold_seconds", 0.25))
+        self.fill_after = float(settings["brain"].get("fill_silence_after", 0))
+        self._fillers: dict = {}
+        self.remember = int(settings["brain"].get("remember_turns", 12))
+        self.call_you = str(settings["brain"].get("call_you", "")).strip()
+        self.history: list[dict] = []
+        self.before = None  # given what you said, may answer it at once with no brain (see core/commands.py)
+        self.state = LOADING
+        self.last_turn: Turn | None = None
+        self._turn: Turn | None = None
+        self._pressed_at = 0.0
+        self._ready = False
+        self._lock = Lock()
+        self._jobs: Queue = Queue()
+        Thread(target=self._work, name="session", daemon=True).start()
+
+    # What the keys and the menu call. These return at once.
+    def talk_down(self) -> None: self._jobs.put(self._down)
+    def talk_up(self) -> None: self._jobs.put(self._up)
+    def talk_abort(self) -> None: self._jobs.put(self._abort)
+    def ask(self, text: str) -> None: self._jobs.put(lambda: self._begin(text=text) if self._ready else self._not_yet())
+    def announce(self, line: str) -> None: self._jobs.put(lambda: self._announce(line))
+    def call(self, name: str) -> None: self._jobs.put(lambda: self._call(name))
+    def use_brain(self, name: str) -> None: self._jobs.put(lambda: self._switch(name))
+    def load(self) -> None: self._jobs.put(self._load)
+
+    def retune(self) -> None:
+        """Called every so often. Between conversations, lets the brain fit itself to free memory."""
+        quiet = self.last_turn is None or time.monotonic() - self.last_turn.marks.get("done", time.monotonic()) > 45
+        if self._ready and self.state in (IDLE, STOPPED) and quiet and not (self._tuning and self._tuning.is_alive()):
+            self._tuning = Thread(target=self._retune, name="retune", daemon=True)
+            self._tuning.start()
+
+    _tuning: Thread | None = None
+
+    def _retune(self) -> None:
+        try:
+            if mode := self.brains.retune(self._warm_up()):
+                self.bus.send("mode", mode)
+        except Exception:
+            log.exception("Couldn't change the brain's memory mode")
+
+    def stop(self) -> None:
+        """Skips the queue, so stopping never waits for anything."""
+        self._interrupt()
+        self._jobs.put(self._stopped)
+
+    def shutdown(self) -> None:
+        self._interrupt()
+        self.mic.close()
+        self.player.close()
+        self.brains.stop()
+
+    # The work itself.
+    def _work(self) -> None:
+        while True:
+            job = self._jobs.get()
+            try:
+                job()
+            except BrainError as e:
+                self._say_problem(str(e))
+            except Exception as e:
+                log.exception("Something went wrong")
+                self._say_problem(f"Something went wrong: {e}")
+
+    def _set(self, state: str) -> None:
+        self.state = state
+        self.bus.send("state", state)
+
+    def _say_problem(self, message: str) -> None:
+        self._set(IDLE)
+        self.bus.send("caption", message)
+
+    def _load(self) -> None:
+        self._set(LOADING)
+        self.bus.send("caption", "Waking up")
+        started = time.monotonic()
+        brain = Thread(target=self._load_brain, daemon=True)
+        brain.start()
+        self.voice.start()
+        self.ears.start()
+        if self.fill_after:
+            self._fillers = {words: self.voice.speak(words) for words in FILLERS}
+        brain.join()
+        if self._brain_problem:
+            raise BrainError(self._brain_problem)
+        self._ready = True
+        log.info("Ready in %.1fs", time.monotonic() - started)
+        self._set(IDLE)
+        self.bus.send("caption", "Ready")
+
+    _brain_problem: str | None = None
+
+    def _load_brain(self) -> None:
+        try:
+            self._brain_problem = None
+            self.brains.start()
+            self._prepare()
+        except Exception as e:
+            log.exception("The brain didn't start")
+            self._brain_problem = str(e)
+
+    def _prepare(self) -> None:
+        # The date is the same all day, so this much can be read ahead of time.
+        self.brains.brain.prepare(self._warm_up())
+
+    def _warm_up(self) -> list[dict]:
+        return [self._instructions(), *self.history, {"role": "user", "content": "Hello"}]
+
+    def _switch(self, name: str) -> None:
+        self._interrupt()
+        self._set(LOADING)
+        self.bus.send("caption", f"Switching to {self.brains.brains[name].label}")
+        brain = self.brains.switch(name)
+        self._prepare()
+        self.bus.send("brain", name)
+        self._set(IDLE)
+        self.bus.send("caption", f"Now using {brain.label}")
+
+    def _interrupt(self) -> None:
+        with self._lock:
+            turn, self._turn = self._turn, None
+        if turn:
+            turn.cancel.set()
+        self.player.silence()
+
+    def _down(self) -> None:
+        if not self._ready:
+            self._not_yet()
+            return
+        self._interrupt()
+        self._pressed_at = time.monotonic()
+        self.player.close()
+        self._set(LISTENING)
+        self.bus.send("caption", "")
+        self.mic.open()
+
+    def _not_yet(self) -> None:
+        self.bus.send("caption", "Still waking up")
+
+    def _call(self, name: str) -> None:
+        if name != self.call_you:
+            self.call_you = name
+            if self._ready:  # the brain re-reads its instructions in the background, so you can keep talking
+                Thread(target=self._reread, name="reread", daemon=True).start()
+
+    def _reread(self) -> None:
+        try:
+            self._prepare()
+        except BrainError as e:  # for example, Vector was closed in the middle of it
+            log.warning("The brain didn't finish re-reading its instructions: %s", e)
+
+    def _announce(self, line: str) -> None:
+        """Reads one line out loud, such as who just texted. It never talks over a conversation."""
+        if not self._ready or self.state not in (IDLE, STOPPED):
+            return
+        turn = Turn()
+        with self._lock:
+            self._turn = self.last_turn = turn
+
+        def read_out() -> None:
+            lines: Queue = Queue()
+            lines.put(line)
+            lines.put(None)
+            self._speak(turn, lines, None)
+            self._finish(turn)
+
+        Thread(target=read_out, name="announce", daemon=True).start()
+
+    def _finish(self, turn: Turn) -> None:
+        turn.mark("done")
+        with self._lock:
+            current = self._turn is turn
+            if current:
+                self._turn = None
+        if current:
+            self.player.close()
+            self._set(IDLE)
+            self.bus.send("turn_done", turn)
+
+    def _up(self) -> None:
+        if self.state != LISTENING:
+            return
+        held = time.monotonic() - self._pressed_at
+        audio = self.mic.close()
+        if held < self.min_hold or len(audio) < self.min_hold * SAMPLE_RATE / 2:
+            self._set(IDLE)
+            return
+        if not audio.any():
+            raise BrainError("I can't hear anything. Allow the microphone for Vector in System Settings, under Privacy.")
+        self._begin(audio=audio)
+
+    def _abort(self) -> None:
+        if self.state == LISTENING:
+            self.mic.close()
+            self._set(IDLE)
+
+    def _stopped(self) -> None:
+        self.mic.close()
+        self.player.close()
+        self._set(STOPPED)
+        self.bus.send("caption", "Stopped")
+
+    def _begin(self, audio=None, text: str | None = None) -> None:
+        self._interrupt()
+        turn = Turn()
+        turn.mark("released")
+        with self._lock:
+            self._turn = self.last_turn = turn
+        self._set(THINKING)
+        Thread(target=self._answer, args=(turn, audio, text), name="turn", daemon=True).start()
+
+    def _answer(self, turn: Turn, audio, text: str | None) -> None:
+        said: list[str] = []
+        whole: list[str] = []
+        lines: Queue = Queue()
+        speaker = Thread(target=self._speak, args=(turn, lines, said), name="speaker", daemon=True)
+        speaker.start()
+        problem = None
+
+        def say(line: str) -> None:
+            with turn.lock:
+                turn.has_words = True
+                lines.put(line)
+
+        def fill() -> None:
+            with turn.lock:
+                if self._fillers and not turn.has_words and not turn.cancel.is_set():
+                    turn.has_words = True
+                    lines.put(FILLERS[0] if working else FILLERS[1 + len(self.history) // 2 % 3])
+
+        def work_started() -> None:
+            working.append(True)
+            self.bus.send("caption", "Working it out")
+            fill()
+
+        working: list[bool] = []
+        waiting = Timer(max(0.1, self.fill_after), fill)
+        waiting.daemon = True
+        waiting.start()
+        try:
+            if text is None:
+                text = self.ears.transcribe(audio)
+                turn.mark("heard")
+            if turn.cancel.is_set():
+                return
+            if not text:
+                problem = "I didn't catch that."
+                return
+            log.info("You: %s", text)
+            self.bus.send("heard", text)
+            at_once = self.before(text) if self.before else None
+            if turn.cancel.is_set():
+                return
+            sentences = Sentences(quick_start=True)
+            messages = self._messages(text)
+
+            def pieces():
+                for piece in [at_once] if at_once else self.brains.brain.reply(messages, turn.cancel):
+                    whole.append(piece)
+                    yield piece
+
+            for piece in without_working(pieces(), started=work_started):
+                turn.mark("first_word")
+                if turn.cancel.is_set():
+                    break
+                for line in sentences.feed(piece):
+                    say(line)
+            if not turn.cancel.is_set() and (rest := sentences.rest()):
+                say(rest)
+            if not turn.cancel.is_set() and "first_word" not in turn.marks:
+                problem = "I lost my train of thought there. Could you ask me again?"
+        except BrainError as e:
+            problem = str(e)
+        except Exception as e:
+            log.exception("The turn failed")
+            problem = f"Something went wrong: {e}"
+        finally:
+            waiting.cancel()
+            if problem and not turn.cancel.is_set():
+                say(problem)
+            lines.put(None)
+            speaker.join()
+            if text and said and not problem:
+                cut_off = turn.cancel.is_set()
+                self._remember(messages[-1]["content"], " ".join(said) if cut_off else "".join(whole).strip(), cut_off)
+            self._finish(turn)
+
+    def _speak(self, turn: Turn, lines: Queue, said: list[str] | None) -> None:
+        while (line := lines.get()) is not None:
+            words = speakable(line)
+            if turn.cancel.is_set() or not words:
+                continue
+            try:
+                audio = self._fillers[words] if words in self._fillers else self.voice.speak(words)
+            except Exception:
+                log.exception("The voice failed on %r", words)
+                continue
+            if turn.cancel.is_set():
+                continue
+
+            def begin(words=words) -> None:
+                turn.mark("speaking")
+                if words not in self._fillers:
+                    turn.mark("answering")
+                    if said is not None:
+                        said.append(words)
+                if not turn.cancel.is_set():
+                    self._set(SPEAKING)
+                    self.bus.send("caption", words)
+                    if said is not None and words not in self._fillers:
+                        self.bus.send("said", words)
+
+            self.player.play(audio, begin, wanted=lambda: not turn.cancel.is_set())
+        if not turn.cancel.is_set():
+            self.player.wait()
+
+    def _messages(self, text: str) -> list[dict]:
+        # Old messages must stay word for word the same, or the brain has to read them all again.
+        return [self._instructions(), *self.history,
+                {"role": "user", "content": f"[{datetime.now():%-I:%M %p}] {text}"}]
+
+    def _instructions(self) -> dict:
+        today = datetime.now().strftime("%A, %B %-d, %Y")
+        name = (f"Now and then, call the user {self.call_you}." if self.call_you else
+                "Never call the user sir, madam or any other title.")
+        return {"role": "system", "content": f"{PERSONA}\n\n{name}\n\nToday is {today}. Each message starts with the time it was said; "
+                                             "use it only if asked about the time."}
+
+    def _remember(self, asked: str, answered: str, cut_off: bool) -> None:
+        self.history += [{"role": "user", "content": asked},
+                         {"role": "assistant", "content": answered + (" [The user interrupted here.]" if cut_off else "")}]
+        self.history = self.history[-2 * self.remember:]

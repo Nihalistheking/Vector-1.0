@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Vector</string>
+<key>CFBundleDisplayName</key><string>Vector</string>
+<key>CFBundleIdentifier</key><string>local.vector.assistant</string>
+<key>CFBundleExecutable</key><string>Vector</string>
+<key>CFBundleIconFile</key><string>Vector</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.3</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Vector listens only while you hold the talk key, the sphere or the space bar. Your voice is turned into text on this Mac.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Vector's own files, including its AI model, are kept in Documents/GitHub/Vector.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>So Vector can tell you about reminders and add new ones when you ask.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>So Vector can show your day and add events when you ask.</string>
+<key>NSContactsUsageDescription</key><string>So Vector can match a text to the people on your alert list. Contacts stay on this Mac.</string>
+<key>NSAppleEventsUsageDescription</key><string>So Vector can work in other apps when you ask it to.</string>
+</dict></plist>

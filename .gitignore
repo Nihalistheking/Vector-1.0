@@ -1,0 +1,9 @@
+.venv/
+models/
+tools/
+logs/
+__pycache__/
+.DS_Store
+.pytest_cache/
+Vector.app/
+data/

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vector orb</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:15px/1.4 -apple-system,system-ui,sans-serif;color:#e0f5fc;-webkit-font-smoothing:antialiased}
+canvas{position:fixed;width:240px;height:240px;background:radial-gradient(circle at var(--x,65%) var(--y,65%),rgba(1,12,19,.88) 0 46px,rgba(1,12,19,.55) 62px,transparent 82px)}
+#box{position:fixed;display:flex;flex-direction:column;gap:8px;width:300px}
+#box>*{margin:0;padding:11px 16px;background:linear-gradient(140deg,rgba(12,62,84,.95),rgba(2,15,22,.95) 60%);clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);transition:opacity .3s,transform .3s}
+#box>.off{opacity:0;transform:translateY(8px)}
+b{font-weight:600}span{color:#96c1d1;float:right;margin-left:12px}
+</style>
+</head>
+<body>
+<canvas id="holo"></canvas><div id="box" aria-live="polite"><p id="say" class="off"></p></div>
+<script src="core.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), box = $('box'), say = $('say');
+const holo = Hologram($('holo'), {points: 1500, traces: 60, rings: 'small', floor: false, dust: 0, dpr: 2, fps: 30, solid: 1, bloom: .8});
+let state = 'loading', hide, size = 92, captions = true;
+function corner(name) {
+  const [v, h] = name.split('_'), c = $('holo').style; for (const s of ['left', 'right', 'top', 'bottom']) c[s] = box.style[s] = ''; c[v] = c[h] = 0; box.style[v] = '44px'; box.style[h] = '178px'; box.style.alignItems = h === 'right' ? 'flex-end' : 'flex-start'; box.style.flexDirection = v === 'top' ? 'column' : 'column-reverse';
+  c.setProperty('--x', h === 'right' ? '156px' : '84px'); c.setProperty('--y', v === 'bottom' ? '156px' : '84px');
+  if (holo) holo.at(h === 'right' ? 156 : 84, v === 'bottom' ? 156 : 84, size / 2, true);
+}
+function fade(ms) { clearTimeout(hide); hide = setTimeout(() => say.classList.add('off'), ms); }
+const HEAR = {
+  setup(all) { size = all.size || size; captions = all.captions !== false; corner(all.choices?.corner || 'bottom_right'); for (const k of ['state', 'caption']) if (all[k]) HEAR[k](all[k]); },
+  choices(c) { corner(c.corner); },
+  state(name) { state = name; if (!holo) return; holo.state = name; if (!/listening|speaking/.test(name)) holo.voice = 0; if (name === 'stopped') setTimeout(() => { if (state === 'stopped') holo.state = 'idle'; }, 1700); },
+  level(v) { if (holo) holo.voice = v; },
+  caption(text) { if (!text || !captions) return fade(0); say.textContent = text; say.classList.remove('off'); fade(2500 + text.length * 70); },
+  alert(a) { if (a.how === 'ignore') return; const c = document.createElement('div'), who = document.createElement('b'), app = document.createElement('span'), text = document.createElement('div'); who.textContent = a.who; app.textContent = a.app; text.textContent = a.text; text.style.clear = 'both'; c.append(who, app, text); c.className = 'off'; box.append(c); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.remove('off'))); if (holo && state === 'idle') { holo.state = 'alert'; setTimeout(() => { if (holo.state === 'alert') holo.state = state; }, 1600); } setTimeout(() => { c.classList.add('off'); setTimeout(() => c.remove(), 400); }, 8000); },
+  show(on) { if (holo) on ? holo.start() : holo.stop(); if (!on) say.classList.add('off'); },
+};
+window.hear = (topic, value) => HEAR[topic]?.(value);
+corner('bottom_right'); if (holo) { holo.formed = 0; holo.form = 1; holo.start(); }
+window.webkit?.messageHandlers?.vector?.postMessage(JSON.stringify({what: 'ready'}));
+</script>
+</body>
+</html>
