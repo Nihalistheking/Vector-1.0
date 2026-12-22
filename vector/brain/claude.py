@@ -273,9 +273,9 @@ class ClaudeBrain(Brain):
                 if kind == "content_block_delta" and delta.get("type") == "text_delta":
                     said.append(delta["text"])
                     out.put(delta["text"])
-                elif kind == "content_block_start" and m.event["content_block"].get("type") == "text" and said:
+                elif kind == "content_block_start" and said and said[-1] != "\n":
                     said.append("\n")
-                    out.put("\n")  # it stopped to use a tool, so this is a new sentence
+                    out.put("\n")  # it's about to use a tool, or just did, so say what it has so far
             elif isinstance(m, AssistantMessage):
                 for block in m.content:
                     if isinstance(block, ToolUseBlock) and not block.name.startswith("mcp__mac__"):  # those report themselves

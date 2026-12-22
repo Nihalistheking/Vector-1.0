@@ -30,9 +30,10 @@ class Sentences:
             initial = len(last) == 1 and last.isupper() and last != "I"  # J. Smith, but not "two x."
             abbreviation = m.group().startswith(".") and (last.lower() in _SHORT or initial)
             numbered = m.group() == "." and re.fullmatch(r"\s*\d+", chunk[:-1] or "")
-            if abbreviation or numbered or len(chunk.strip()) < self._min:
+            if "\n" not in m.group() and (abbreviation or numbered or len(chunk.strip()) < self._min):
                 continue
-            out.append(chunk.strip())
+            if chunk.strip():
+                out.append(chunk.strip())
             start = pos
         self._text = self._text[start:]
         if out:
