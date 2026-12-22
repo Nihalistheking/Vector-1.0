@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import os
 import re
 import signal
 import time
@@ -65,6 +66,8 @@ def every(seconds: float, do) -> F.NSTimer:
 class VectorApp(F.NSObject):
     def applicationDidFinishLaunching_(self, _):
         self.settings = s = config.load()
+        if os.environ.get("VECTOR_QUIET"):
+            s["voice"]["volume"] = 0.0
         self.choices = Choices(config.DATA / "choices.json", s)
         self.alerts = Alerts(config.DATA / "alerts.json")
         self.hud = build("screen", s["screen"])
@@ -198,7 +201,7 @@ class VectorApp(F.NSObject):
 
     @objc.python_method
     def chime(self, name: str) -> None:
-        if self.choices.now["sounds"]:
+        if self.choices.now["sounds"] and not os.environ.get("VECTOR_QUIET"):
             self.chimes.play(name)
 
     @objc.python_method

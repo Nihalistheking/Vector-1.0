@@ -48,7 +48,7 @@ def test_the_inbox_never_breaks(messages, tmp_path):
     box = Inbox([m, locked, broken], seen.append); box.look(); add(2, "hi"); box.look()
     assert [x["text"] for x in seen] == ["hi"] and box.recent(5)[0]["text"] == "hi"
     assert for_screen(box.recent(5), NOW)[0] == {"who": "Mom", "text": "hi", "at": "4:14", "app": "Messages"} and for_screen(None, NOW) is None
-    alone = Inbox([broken], seen.append); alone.look(); assert alone.recent() is None
+    alone = Inbox([broken, locked], seen.append); alone.look(); assert alone.recent() is None and not any(alone.allowed.values())
 
 
 def test_history_is_opened_read_only(messages):

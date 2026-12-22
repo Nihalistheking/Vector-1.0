@@ -1,12 +1,15 @@
 """Vector's holographic screen: the orb in a corner, the panels over your desktop, and the app window."""
 from __future__ import annotations
 
+import os
+
 import AppKit as A
 import Foundation as F
 
 from .base import Hud
 from .page import Page
 
+QUIET = bool(os.environ.get("VECTOR_QUIET"))  # runs everything with nothing on screen, for testing at night
 ORB = (520, 240)       # the orb's own small window, with room for words beside it
 KEEP = {"state", "caption", "brain", "claude", "keys", "choices", "alerts", "mac", "today", "permissions", "memory", "messages", "routines", "music", "school", "school_says"}  # what a page needs to catch up
 TALKING = {"listening", "thinking", "speaking"}
@@ -56,7 +59,8 @@ class Hologram(Hud):
         self.orb_page = self._page("orb.html", {"mode": "orb"}, ORB)
         self.orb.setContentView_(self.orb_page.view)
         self.place()
-        self.orb.orderFrontRegardless()
+        if not QUIET:
+            self.orb.orderFrontRegardless()
 
         size = A.NSScreen.mainScreen().frame().size
         self.panels = floating(size)
@@ -142,6 +146,8 @@ class Hologram(Hud):
         return seen or self.panels_open
 
     def open(self, screen: str | None = None) -> None:
+        if QUIET:
+            return
         A.NSApp.activateIgnoringOtherApps_(True)
         self.window.makeKeyAndOrderFront_(None)
         self.window.makeFirstResponder_(self.window_page.view)

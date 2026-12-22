@@ -135,8 +135,8 @@ class Inbox:
     def look(self) -> None:
         for source in self.sources:
             try:
-                new = source.new() if source.path.exists() else []
-                self.allowed[source.app] = True
+                self.allowed[source.app] = source.path.exists()  # macOS hides what it won't let an app see
+                new = source.new() if self.allowed[source.app] else []
             except (sqlite3.Error, OSError):
                 self.allowed[source.app] = False  # not allowed yet, or busy just now
                 continue
