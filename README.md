@@ -1,4 +1,4 @@
-# Vector 1.5
+# Vector 2.0
 
 A voice assistant that lives on this Mac, with a holographic screen. Hold a key, talk, and it answers out loud, or does it.
 
@@ -26,7 +26,33 @@ For hands-free, turn on **Hey Vector** under Controls. It keeps the microphone o
 | Code | "Fix the bug in my robot project" |
 | The web | "Open Gmail in my school account" picks one of your Chrome accounts. "In your own browser, look up…" uses Vector's |
 | Your second brain | "What do I owe people right now?" "What do you know about Priya?" "Open my second brain" "Prune my old lab notes" "Bring back lab notes" |
+| Studying | "Quiz me on chapter 9" "Give me a practice test on limiting reactants" "Take notes on this video" |
+| Assignments | "Start my history assignment" "How's my essay coming?" |
+| People | "Who do I need to reply to?" "What do I owe Alex?" "Find me five professors who study memory" |
+| Long jobs | "Research summer programs in the background" "Stop the research" |
+| Taking it back | "Undo the essay edit" "Put it all back to how it was this morning" |
+| Bedtime | "I'm going to sleep" keeps it quiet until morning, except for timers and reminders you set |
+| Cutting in | Say "Vector, stop" or just its name while it's talking. This needs Hey Vector switched on |
 | Itself | "What can you do?" "Clear the screen" "Keep that up" "Pop-ups off" "Open my alerts" "Remember that I play trumpet" "Every weekday at 7, brief me" |
+
+## Pop-ups
+
+When you're in another app, what Vector has to show draws itself onto your screen from the orb: your next event, a timer, a text with three
+replies, steps for a problem. Your screen stays bright and usable. Drag one to move it, flick it to throw it away, press Keep to pin it, or
+say "clear the screen".
+
+## School, People and Care
+
+- **Grades:** every score, what-if changes you can stack, what you need for a goal, and your weighted GPA. It tells you about each new score.
+- **Assignments:** from the instructions to a checked document. It always works to a rubric, reads every source it quotes, leaves a marked gap when
+  only you know something, and never turns anything in.
+- **Study:** flashcards, spoken quizzes and practice tests. What you miss comes back over the next few days.
+- **People:** three replies in the way you write, promises both ways, and drafts to professors that you send yourself. Nothing is sent without your
+  yes to those exact words.
+- **Care:** everything Vector changed, with an undo for each, and how well it thinks it's doing. It can learn from its own mistakes, but nothing
+  it learns can change the safety rules.
+
+Each of these is a folder in `vector/parts`. `vector/parts/README.md` says how they plug in.
 
 ## Your second brain
 

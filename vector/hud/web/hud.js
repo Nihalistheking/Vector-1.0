@@ -521,7 +521,7 @@ if (window.VECTOR?.mac) body.classList.add('mac');
 layout(false); top(); hints(); bend(); setInterval(() => { top(); for (const k of ['today']) fill(k); }, 5000);
 const moved = () => { place(true); fit(); all('.panel').forEach(frame); top(); bend(); }; new ResizeObserver(moved).observe(body); addEventListener('scroll', () => place(true), {passive: true}); addEventListener('resize', moved);
 place(true); holo.formed = 0; holo.form = bridge ? .55 : 1; holo.start();
-if (!bridge) { live.state = holo.state = 'working'; setTimeout(() => { holo.state = 'idle'; HEAR.state('idle'); begin(); }, still ? 0 : 1300); $('.mid').insertAdjacentHTML('beforeend', '<p class="soft" style="font-size:14px">A preview that acts out a few questions. The real one is on your Mac.</p>'); const h = left?.screen || location.hash.slice(1); if (nav[h] && h !== 'home') setTimeout(() => go(h), still ? 0 : 1500); }
+if (!bridge) { live.state = holo.state = 'working'; setTimeout(() => { holo.state = 'idle'; HEAR.state('idle'); begin(); }, still ? 0 : 1300); $('.mid').insertAdjacentHTML('beforeend', '<p class="soft" style="font-size:14px">A preview that acts out a few questions. The real one is on your Mac. <a href="popups-demo.html">See the pop-ups over a desktop</a></p>'); const h = left?.screen || location.hash.slice(1); if (nav[h] && h !== 'home') setTimeout(() => go(h), still ? 0 : 1500); }
 window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'home'));
 if (bridge) tell('ready');
 }
