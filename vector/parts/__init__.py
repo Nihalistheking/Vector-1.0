@@ -40,6 +40,14 @@ class Part:
         """Said at once, without a brain, for clear commands such as "quiz me on chapter 9". None if it isn't one of yours. Must return within 0.2 seconds."""
         return None
 
+    def wants(self, text: str) -> bool:
+        """True if what was just said is for you, although the answer takes thought, such as a reply to your quiz question. Then reply() is called."""
+        return False
+
+    def reply(self, text: str) -> str:
+        """Said out loud. It may take a few seconds. "Thinking" shows on screen meanwhile."""
+        return ""
+
     def notes(self, text: str, cloud: bool) -> str:
         """Facts a brain needs for a question that matched `about`. `cloud` is True when Claude will see them."""
         return ""
