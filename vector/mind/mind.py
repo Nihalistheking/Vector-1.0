@@ -93,6 +93,18 @@ class Mind:
         with self._lock:
             return [(self._notes[k], s) for k, s in self._find.search(text, most) if k in self._notes]
 
+    def overview(self, room: int = 520) -> str:
+        """What's in here at a glance: each branch and its biggest notes. Enough for a brain to know what to look up."""
+        with self._lock:
+            parts, used = [], 0
+            for b in self.branches():
+                names = [n.name for n in sorted((n for n in self._notes.values() if n.branch == b and n.kind not in ("branch", "file")), key=lambda n: -len(n.links) - len(n.facts))[:7]]
+                part = f"{b}: {', '.join(names)}"
+                if names and used + len(part) < room:
+                    parts.append(part)
+                    used += len(part)
+            return "; ".join(parts) or "nothing yet"
+
     def around(self, note: Note) -> dict[str, str]:
         """Everything linked to it, in either direction."""
         with self._lock:

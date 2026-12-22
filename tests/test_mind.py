@@ -94,3 +94,12 @@ def test_the_map_connects_everything_to_you(mind):
 def test_branches_stay_few_enough_to_read(mind):
     for i in range(40): mind.learn([{"name": f"Thing {i}", "branch": f"Zone{chr(97 + i % 26)}{i}", "facts": [f"number {i} is here"]}])
     assert len(mind.branches()) <= 17 and mind._branch("school stuff") == "School"
+
+
+def test_a_question_gets_the_notes_it_needs_and_no_more(mind):
+    from vector.mind.recall import MAYBE, recall
+    mind.learn([{"name": "Priya", "kind": "person", "about": "A friend from biology.", "facts": ["You promised to send Priya your half of the poster by Thursday"]}])
+    for asked, has in (("what do I owe people right now", "half of the poster"), ("who plays an instrument", "") , ("who do I know that plays music", "guitar"), ("when's the chem quiz", "Friday"), ("tell me about Eli", "robotics team")): assert has in recall(mind, asked), (asked, recall(mind, asked))
+    for asked in ("why is the sky blue", "what's the capital of Peru", "explain how volcanoes work", "translate good morning into French"): assert recall(mind, asked) == "", (asked, recall(mind, asked))
+    lost = recall(mind, "what should I do about my kayak"); assert "What's in it: " in lost and "School: Chemistry" in lost, "it says what there is, so Claude knows where to look"
+    assert "Friday" in recall(mind, "class test exam grade", sure=MAYBE) and len(recall(mind, "tell me everything about me and my life")) > 40 and recall(Mind(mind.shelf.folder / "empty"), "what do I owe") == ""

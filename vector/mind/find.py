@@ -11,7 +11,7 @@ _STOP = set("a an and are as at be been but by can could did do does for from ge
 _SAME = {w: group.split()[0] for group in (
     "grandma grandmother nana granny", "grandpa grandfather", "mom mother mum", "dad father", "robot bot", "essay paper composition", "test exam quiz midterm final", "homework hw assignment worksheet",
     "professor prof", "picture photo pic image", "movie film", "college university uni", "bike bicycle", "phone cell iphone", "teacher instructor", "friend buddy pal", "birthday bday", "competition contest tournament meet",
-    "math maths", "drift swerve", "music guitar piano song band trumpet violin drums", "code program script software", "internship intern", "trip vacation travel", "car drive driving", "food recipe cook bake") for w in group.split()}
+    "math maths", "drift swerve", "music guitar piano song band trumpet violin drums", "code program script software", "internship intern", "trip vacation travel", "car drive driving", "food recipe cook bake", "promise owe", "study revise review", "hard difficult tough struggle", "due deadline", "plan schedule agenda", "sport game match") for w in group.split()}
 
 
 def stem(word: str) -> str:
@@ -67,14 +67,18 @@ class Finder:
         return forms
 
     def search(self, text: str, most: int = 12) -> list[tuple[str, float]]:
-        """(note, score), best first. A score above about 3 means it's really about this."""
+        """(note, how well it fits from 0 to 10), best first. About 3.5 and up means it's really about this."""
         if not self._size:
             return []
         asked, total, usual = list(dict.fromkeys(words(text))), len(self._size), sum(self._size.values()) / len(self._size)
         score: dict[str, float] = defaultdict(float)
         hits: dict[str, int] = defaultdict(int)
+        cover: dict[str, float] = defaultdict(float)  # how much of what you asked it has, with rare words counting more
+        whole = 0.0
         for w in asked:
             best: dict[str, float] = {}
+            weight = max((math.log(1 + (total - len(self._where[f]) + .5) / (len(self._where[f]) + .5)) * worth for f, worth in self._forms(w)), default=math.log(1 + total) * .8)
+            whole += weight
             for form, worth in self._forms(w):
                 have = self._where[form]
                 rare = math.log(1 + (total - len(have) + .5) / (len(have) + .5))
@@ -83,6 +87,7 @@ class Finder:
             for id, s in best.items():
                 score[id] += s
                 hits[id] += 1
+                cover[id] += weight
         for id in score:
             score[id] *= .55 + .45 * hits[id] / max(1, len(asked))  # a note that has every word beats one that repeats a single word
-        return sorted(score.items(), key=lambda x: -x[1])[:most]
+        return [(id, 10 * cover[id] / whole) for id, _ in sorted(score.items(), key=lambda x: -x[1])[:most]]

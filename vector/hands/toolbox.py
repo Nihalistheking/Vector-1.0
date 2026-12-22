@@ -155,8 +155,8 @@ class Hands:
 
     # Your second brain
     def _search_mind(self, words: str) -> str:
-        from ..mind.recall import recall
-        return recall(self.mind, words, 8, 4000) or "Nothing about that yet."
+        from ..mind.recall import MAYBE, recall
+        return recall(self.mind, words, 8, 4000, MAYBE) or "Nothing about that yet."
 
     def _save_to_mind(self, name: str, kind: str, branch: str, facts: list, links: list | None = None) -> str:
         saved = self.mind.learn([{"name": name, "kind": kind, "branch": branch, "facts": facts, "links": links or []}], "said")
@@ -282,7 +282,7 @@ class Hands:
                      {"words": text("What to look for. Try the most telling words")}, self._search_mind, steps=lambda words: f"Looking in your second brain for “{words[:40]}”"),
                 Tool("save_to_second_brain", "Save something lasting the user just told you about themselves, their people, classes, projects or plans. Do it quietly, without mentioning it. Never anything about health, money, arguments or passwords.",
                      {"name": text("What the note is about, such as a person, class or project. Reuse an existing name when it's the same thing"), "kind": {"type": "string", "enum": ["person", "class", "project", "topic", "event", "note"]}, "branch": text("The part of their life it belongs to, such as School, Projects, People, Plans, Ideas or Interests"),
-                      "facts": some("Short sentences that make sense on their own a year from now"), "links": some("Names of other notes it connects to")}, self._save_to_mind, steps=lambda **_: "Remembering that", optional=("links",)),
+                      "facts": some("Short sentences that make sense on their own a year from now. Call the user “you”"), "links": some("Names of other notes it connects to")}, self._save_to_mind, steps=lambda **_: "Remembering that", optional=("links",)),
                 Tool("prune_second_brain", "Take a note, or a whole branch, out of the second brain. It waits in the pruned pile for 30 days.", {"name": text("The note's or branch's name")}, lambda name: ", ".join(self.mind.prune([name])) or "There's no note by that name.",
                      lambda name, cloud=True: Verdict(ASK, "you can bring it back for 30 days"), lambda name: f"Shall I prune “{name}”?", lambda name: f"Pruning {name}")]
         if self.courses:

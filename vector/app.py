@@ -475,7 +475,7 @@ class VectorApp(F.NSObject):
         elif what == "mind_note" and (found := self.mind.details(str(value))):
             self.hud.hear("mind_note", found)
         elif what == "mind_search":
-            self.hud.hear("mind_hits", {"q": str(value)[:200], "ids": [n.name for n, s in self.mind.search(str(value)[:200], 30) if s > 1]})
+            self.hud.hear("mind_hits", {"q": str(value)[:200], "ids": [n.name for n, s in self.mind.search(str(value)[:200], 30) if s > 1.5]})
         elif what == "mind_open" and (note := self.mind.get(str(value))):
             target = note.file if note.file and Path(note.file).expanduser().exists() else str(self.mind.shelf.path(note))
             threadedOpen = lambda: self.bus.send("caption", self.hands.now("open_file", path=target))
@@ -694,7 +694,7 @@ class VectorApp(F.NSObject):
             self.memoryChanged()
             return "Forgotten." if gone else None
         if do == "prune":
-            found = self.mind.get(value) or next((n for n, s in self.mind.search(value, 1) if s > 4), None)
+            found = self.mind.get(value) or next((n for n, s in self.mind.search(value, 1) if s > 7), None)
             if not found:
                 return None
             gone = self.mind.prune([found.name])
