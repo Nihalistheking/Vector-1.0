@@ -108,6 +108,15 @@ def test_a_bad_key_only_stops_its_own_service(web):
 def test_checking_a_key_says_if_it_is_wrong(web, code): web.refuse = code; web.brain.keys["google"] = "wrong"; assert "Google didn't accept" in web.brain.check("google"); web.brain.keys["google"] = "g-key"; assert web.brain.check("google") == "" and not web.brain.trouble
 
 
+def test_google_says_a_key_is_bad_with_a_400(web):
+    web.says = dict.fromkeys([HELIUM, HYDROGEN, LITE], (400, "Please pass a valid API key")); web.brain.keys = {"google": "stopped-working"}
+    with pytest.raises(BrainError, match="Google didn't accept your key"): web.ask("strong")
+    assert web.asked() == [HELIUM], "it doesn't try the same bad key on every model"
+
+
+def test_a_new_key_starts_fresh(web): web.says = {HELIUM: (404, "x")}; web.ask("strong"); assert web.brain.resting(f"google:{HELIUM}"); web.brain.check("google"); assert not web.brain.resting(f"google:{HELIUM}")
+
+
 def test_it_says_when_google_wants_you_verified_first(web): web.refuse, web.why = 403, '{"error": {"status": "FREE_TIER_VERIFICATION_REQUIRED"}}'; web.brain.keys["google"] = "new"; assert "verify" in web.brain.check("google") and "accept" not in web.brain.trouble["google"]
 
 

@@ -132,6 +132,7 @@ class FreeBrain(Brain):
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             return f"I couldn't reach {self.names[service]}. Try again in a moment."
         self.trouble.pop(service, None)
+        self._tired = {one: until for one, until in self._tired.items() if not one.startswith(f"{service}:")}  # a new key, or a new list, so a fresh start
         self.changed()
         return ""
 
@@ -166,7 +167,7 @@ class FreeBrain(Brain):
                 self.changed()
                 if started:
                     raise BrainError("I lost contact with the free model. Try that again.") from e
-        raise BrainError("The free models are busy right now.")
+        raise BrainError(self.trouble and self.unavailable_reason(kind) or "The free models are busy right now.")
 
     def _ask(self, one: str, messages: list[dict], cancel: Event, patience: float, plain: bool = False) -> Iterator[str]:
         service, model = one.split(":", 1)
@@ -198,7 +199,8 @@ class FreeBrain(Brain):
                 self.changed()
             if r.status == 400 and not plain:  # some won't be told how to think
                 done.set()
-                r.read()
+                if "api key" in (said := r.read(4000).decode("utf-8", "replace")).lower():  # how Google turns down a key
+                    raise _Next(self._refuse(service, said), 0)
                 yield from self._ask(one, messages, cancel, patience, plain=True)
                 return
             if r.status != 200:
