@@ -92,7 +92,7 @@ branch for each part of your life.
 - **What you say counts too.** Tell it something lasting and it's saved. Each question brings along the few notes it needs.
 - **Pruning.** Click a note, or drag across a branch in Timelines. Pruned notes wait 30 days, then go to your Trash. Reading a file again never
   brings them back, but you can. Every Sunday evening it says if there's something worth pruning.
-- **Never saved:** health, money, arguments and drama, passwords. That check is code, in `vector/mind/taste.py`. Files and events that are clearly about
+- **Never saved:** health, money, passwords. Drama is saved, but stays out of emails to professors and writing samples. That check is code, in `vector/mind/taste.py`. Files and events that are clearly about
   health or money aren't even opened.
 - **Google accounts.** Export one at takeout.google.com (Drive, Mail and Calendar) and drop the download on the window. Only mail you sent is kept.
 - **They're plain files.** One Markdown note each in `data/brain`, so Obsidian can open the folder. Change one by hand and Vector picks it up.

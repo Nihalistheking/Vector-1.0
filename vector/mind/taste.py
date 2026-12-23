@@ -1,4 +1,4 @@
-"""What never goes in your second brain: health, money, arguments and drama, and anything secret.
+"""What never goes in your second brain: health, money, and anything secret. Arguments and drama are kept.
 
 The brains are told this too, but this check is code, so nothing slips in because one of them forgot. When it isn't sure, it
 leaves the fact out. School subjects are fine: "studied how vaccines work" is biology, "got a vaccine" is health.
@@ -46,7 +46,12 @@ def never(text: str) -> str:
         return "money"
     if any(p.search(text) for p in _HEALTH):
         return "health"
-    return "drama" if any(p.search(text) for p in _DRAMA) else ""
+    return ""
+
+
+def not_for_others(text: str) -> str:
+    """Why this must stay out of anything written for someone else, such as an email to a professor. Drama can be saved, but doesn't belong there."""
+    return never(text) or ("drama" if any(p.search(text) for p in _DRAMA) else "")
 
 
 def never_named(name: str) -> str:
@@ -55,5 +60,5 @@ def never_named(name: str) -> str:
     return never(name) or never(plain) or next((why for why, p in _NAMES if p.search(name) or p.search(plain)), "")
 
 
-RULE = ("Never write down anything about anyone's health, money, arguments, breakups or gossip, and never passwords, codes, card or bank details. "
+RULE = ("Never write down anything about anyone's health or money, and never passwords, codes, card or bank details. "
         "School subjects and research are fine, including biology, medicine, economics and history.")

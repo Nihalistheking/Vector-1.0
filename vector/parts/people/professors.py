@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from ...mind.taste import never
+from ...mind.taste import not_for_others
 from . import pages, style
 
 STATES = ("found", "drafted", "sent", "followed", "replied")
@@ -142,12 +142,12 @@ class Professors:
     # Writing to them
     def about_student(self) -> list[str]:
         """True things about you that an email may use: what you filled in here, then what your second brain knows. Never your texts."""
-        out = [x for x in self.part.settings["about_me"] if not never(x)]
+        out = [x for x in self.part.settings["about_me"] if not not_for_others(x)]
         if (mind := self.host.mind) is not None:
             for hit in [mind.get("You"), *(n for n, _ in mind.search("biology medicine research science internship volunteer lab school grade", 8))]:
                 if hit and hit.kind != "person" and (safe := mind.without(hit, ("texts",))):
                     out += [f"{'' if safe.name == 'You' else safe.name + ': '}{f.text}" for f in safe.facts[-6:]]
-        return list(dict.fromkeys(x for x in out if not never(x)))[:24]
+        return list(dict.fromkeys(x for x in out if not not_for_others(x)))[:24]
 
     def write(self, p: dict, again: int = 0) -> tuple[dict | None, list[str]]:
         """One email, or a follow-up if `again` is 1 or 2. Returns (the email, []) or (None, what was wrong with it)."""

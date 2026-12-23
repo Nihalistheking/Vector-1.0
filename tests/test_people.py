@@ -102,6 +102,14 @@ def test_examples_never_hold_private_things():
     assert len(kept) == 1 and "river project" in kept[0]["text"]
 
 
+def test_drama_never_goes_into_emails_to_professors(make):
+    part, host = make()
+    host.mind.learn([{"name": "You", "facts": ["Had a big fight with Dad", "Runs the robotics club"]}])
+    part.told("settings", {"about_me": "Mia is mad at me\nWants to study biology"})
+    about = part.professors.about_student()
+    assert "Wants to study biology" in about and "Runs the robotics club" in about and not any("fight" in x or "mad at" in x for x in about)
+
+
 def test_corrections_stay_and_come_first(make):
     part, host = make()
     part.learn_style(essays(SHORT))

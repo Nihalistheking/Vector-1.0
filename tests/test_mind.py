@@ -52,8 +52,8 @@ def test_changes_you_make_by_hand_count(mind, tmp_path):
 
 
 @pytest.mark.parametrize("text, why", [("I have the flu this week", "health"), ("Mom was diagnosed with asthma", "health"), ("Has a dentist appointment on Tuesday", "health"), ("Alex has anxiety about tests", "health"), ("He takes medication", "health"), ("My therapist said to rest", "health"),
-    ("The new laptop cost $900", "money"), ("Alex owes me 20 bucks", "money"), ("Gets an allowance every week", "money"), ("They can't afford the trip", "money"), ("Paid by Venmo", "money"), ("Sam and Jo broke up", "drama"), ("Had an argument with Dad", "drama"), ("Mia hates Leo", "drama"),
-    ("There's a rumor about the coach", "drama"), ("Got detention on Monday", "drama"), ("The wifi password is robots", "secret"), ("card 4242 4242 4242 4242", "secret"), ("Logs in to Chase online banking", "money"),
+    ("The new laptop cost $900", "money"), ("Alex owes me 20 bucks", "money"), ("Gets an allowance every week", "money"), ("They can't afford the trip", "money"), ("Paid by Venmo", "money"), ("Sam and Jo broke up", ""), ("Had an argument with Dad", ""), ("Mia hates Leo", ""),
+    ("There's a rumor about the coach", ""), ("Got detention on Monday", ""), ("The wifi password is robots", "secret"), ("card 4242 4242 4242 4242", "secret"), ("Logs in to Chase online banking", "money"), ("Mia hates Leo because he owes her $40", "money"), ("Fought with Dad, then got the flu", "health"),
     ("Studied how vaccines work", ""), ("Wants an internship in a medical lab", ""), ("The essay's argument is about free will", ""), ("Interested in depression-era history", ""), ("Reading about cancer cells for biology", ""), ("The Great Depression caused bank failures", ""), ("Learned about supply, demand and price in economics", ""),
     ("Promised to send Alex the lab data by Friday", ""), ("The robot fights friction at the wheels", ""), ("Volunteers at the hospital on Saturdays", ""), ("Wrote about how the immune system fights the flu virus", ""), ("Dr. Lin runs a sleep lab", "")])
 def test_what_it_never_saves(text, why): assert never(text) == why
@@ -61,8 +61,8 @@ def test_what_it_never_saves(text, why): assert never(text) == why
 
 def test_private_things_never_reach_the_files(mind, tmp_path):
     mind.learn([{"name": "Sam", "kind": "person", "about": "Has the flu", "facts": ["Sam and Jo broke up", "Likes chess"], "links": [{"to": "Chess club", "how": "owes them $5"}]}, {"name": "Mom's surgery", "facts": ["It's on Monday"]}, {"name": "x", "facts": []}])
-    s = mind.get("Sam"); assert s.about == "" and [f.text for f in s.facts] == ["Likes chess"] and s.links == {"Chess club": ""}
-    everything = "".join(p.read_text() for p in (tmp_path / "brain").rglob("*.md")); assert not any(w in everything for w in ("flu", "broke up", "$5"))
+    s = mind.get("Sam"); assert s.about == "" and [f.text for f in s.facts] == ["Sam and Jo broke up", "Likes chess"] and s.links == {"Chess club": ""}
+    everything = "".join(p.read_text() for p in (tmp_path / "brain").rglob("*.md")); assert not any(w in everything for w in ("flu", "$5"))
 
 
 def test_pruning_waits_30_days_and_can_be_undone(mind):

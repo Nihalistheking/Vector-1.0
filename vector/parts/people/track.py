@@ -45,7 +45,7 @@ class Track:
 
     # Learning
     def learned(self, item: dict, someone: dict, found: dict) -> None:
-        """Keeps what a message said, here and in the second brain. Health, money, drama and secrets are left out."""
+        """Keeps what a message said, here and in the second brain. Health, money and secrets are left out."""
         facts, source, today = [], "texts" if item["app"] in talk.TEXTS else "mail", self.host.now().date().isoformat()
         topic = str(found.get("topic") or "")[:80]
         with self.lock:

@@ -70,7 +70,7 @@ class Messages:
 
     # Keeping it
     def save(self) -> None:
-        """Health, money, drama and secrets stay in memory while you answer, and never reach the disk."""
+        """Health, money and secrets stay in memory while you answer, and never reach the disk."""
         with self.lock:
             self.items = sorted(self.items, key=lambda x: x["when"])[-KEEP:]
             hidden = {"text": "", "replies": [], "wants": "", "topic": "", "deadline": "", "deadline_what": "", "before": [], "private": True}

@@ -16,7 +16,7 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import date, datetime
 
-from ...mind.taste import never, never_named
+from ...mind.taste import never, never_named, not_for_others
 
 KINDS = {"school": "School", "email": "Email", "texts": "Texts"}
 KIND_OF = {"essay": "school", "school": "school", "post": "school", "discussion": "school", "email": "email", "mail": "email", "text": "texts", "texts": "texts"}
@@ -291,7 +291,7 @@ def pick(samples: list[dict], m: dict, kind: str, dropped: tuple[str, ...] = (),
     for s in samples:
         for piece in _pieces(s):
             n, id = len(words(piece)), hashlib.sha1(piece.encode()).hexdigest()[:10]
-            if id in dropped or n < low * .6 or never(piece) or _PERSONAL.search(piece):
+            if id in dropped or n < low * .6 or not_for_others(piece) or _PERSONAL.search(piece):
                 continue
             if n > high:
                 keep = []
@@ -332,7 +332,7 @@ def study(samples: list[dict], today: date, before: dict | None = None) -> dict:
         m = measure(sorted_[kind], kind)
         out["kinds"][kind] = {"measured": m, "about": lines(m, kind, "They"), "examples": pick(sorted_[kind], m, kind, tuple(kept["dropped"])), **kept}
         if kind == "email":
-            earlier = [s for s in sorted_[kind] if to_professor(s) and not never(s["text"])]
+            earlier = [s for s in sorted_[kind] if to_professor(s) and not not_for_others(s["text"])]
             out["kinds"][kind]["to_professors"] = [{"text": _PERSONAL.sub("…", s["text"])[:1500], "when": s["when"]} for s in earlier[:3]] or was.get("to_professors", [])
     return out
 
