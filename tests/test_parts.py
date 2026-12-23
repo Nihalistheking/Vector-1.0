@@ -175,7 +175,7 @@ def test_llama_streams_and_cancels(hang, monkeypatch):
     server = HTTPServer(("127.0.0.1", 0), FakeServer); server.hang = hang
     Thread(target=server.serve_forever, daemon=True).start()
     brain = LlamaBrain({"label": "Test", "model": "x"})
-    brain._server = type("S", (), {"port": server.server_port, "key": "k", "users": 0})()
+    brain._server = type("S", (), {"mode": "full", "port": server.server_port, "key": "k", "users": 0})()
     monkeypatch.setattr(brain, "start", lambda: None)
     cancel = Event()
     if hang:
