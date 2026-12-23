@@ -17,8 +17,8 @@ Ask = Callable[[list[dict], dict], "dict | None"]
 
 
 class Shift:
-    ROOM = 9.0          # gigabytes that have to be free before it wakes up
-    TIGHT = 2.0         # with less than this left, it stops and gives its memory back
+    ROOM = 3.0          # gigabytes that have to be free before it wakes up. With under 8.5 it works in its slow, light mode, which is fine while you sleep
+    TIGHT = 1.2         # with less than this left, it stops and gives its memory back
     LOOK_AGAIN = 900    # seconds until it looks for more once it's all caught up
 
     def __init__(self, brain, away: Callable[[], bool], ask: Callable[[list[dict], dict, Event], "dict | None"], on: Callable[[], bool] = lambda: True, stays: Callable[[], bool] = lambda: False,

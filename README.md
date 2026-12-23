@@ -100,10 +100,14 @@ branch for each part of your life.
 ## Which brain answers
 
 - Sums, times, conversions and everyday commands need no AI at all.
-- **Qwen4**, on this Mac, takes the really easy questions.
-- **Claude**, signed in with your plan, takes everything else, one effort level above what the question needs. Below 10% of your
-  limit, Qwen4 takes over and Vector tells you.
-- When Qwen4 is short on memory or still waking up, Claude covers for it.
+- **Free models online**, through OpenRouter with your own key, take the really easy questions, and stand in when Claude has under 10% left. The list is
+  in `settings.toml`, best first. If one stops being free, the next takes over by itself. They allow about 50 questions a day, and the last 15 are kept
+  for when Claude runs out. Free models may keep what they're sent, so they only get your question and the last few things said. Never your name, notes,
+  calendar, grades, messages, or any answer that used them.
+- **Claude**, signed in with your plan, takes everything else, always one step above what the job needs.
+- **Qwen4**, on this Mac, works in the empty space: when you've been away for five minutes, the Mac is plugged in and there's memory to spare. It reads
+  what's new for your second brain, marks the day's answers, turns repeated weak spots into lessons, and suggests ideas on the Care page. An idea does
+  nothing until you press its button. Then it goes back to sleep. If nobody else can answer, such as with no internet, it wakes up for you.
 
 ## The rules it can't break
 
@@ -141,7 +145,7 @@ the keys. Restart Vector after changing it.
 | --- | --- | --- |
 | Ears | `vector/ears` | Parakeet turns speech into text, and `wake.py` listens for the name |
 | Voice | `vector/voice` | Kokoro speaks, British by default. Also the chimes |
-| Brain | `vector/brain` | Qwen4 35B, Claude, and `picker.py`, which chooses between them |
+| Brain | `vector/brain` | Claude, the free models online (`free.py`), Qwen4 35B, and `picker.py`, which chooses between them |
 | Hands | `vector/hands` | Everything it can do, behind the safety check |
 | Mind | `vector/mind` | Your second brain: notes, search, reading, pruning and the map |
 | Phone | `vector/phone` | The chat, calls, notifications (`push.py`), the page your phone opens (`web`), pairing, and the private link |

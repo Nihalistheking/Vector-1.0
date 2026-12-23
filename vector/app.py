@@ -165,9 +165,9 @@ class VectorApp(F.NSObject):
         self.session.rules = tuple(part.rule for part in self.parts.values() if part.rule)
         if care := self.parts.get("care"):
             care.join(self)
-        self.shift = Shift(self.brains.brain, self.youAreAway, self.askLocal, on=lambda: self.choices.now["big_read"] and self.session._ready, stays=lambda: not self.brains.nap or not self.brains.auto,
+        self.shift = Shift(self.brains.brain, self.youAreAway, self.askLocal, on=lambda: self.session._ready, stays=lambda: not self.brains.nap or not self.brains.auto,
                            wake=self.session._prepare, told=lambda state: AppHelper.callAfter(self.showShift, state))
-        self.shift.add("Reading", lambda: bool(self.reader.waiting()), self.readAwhile)
+        self.shift.add("Reading", lambda: self.choices.now["big_read"] and bool(self.reader.waiting()), self.readAwhile)
         if care:
             self.shift.add("Marking the day's answers", lambda: bool(care.night.state["waiting"]), care.mark)
             self.shift.add("Looking for ways to do better", lambda: care.night.due(datetime.now()), care.look_for_ideas)

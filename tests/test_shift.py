@@ -24,7 +24,7 @@ def test_it_works_while_youre_away_then_gives_the_memory_back(made):
 
 def test_it_sleeps_when_there_is_no_room_or_nothing_to_do(made):
     s, brain, now, did = made; assert s.once() == 0 and not brain.log, "nothing to do"; s.add("Reading", lambda: True, lambda ask, may: 1)
-    for name, value in (("away", False), ("free", 5.0), ("on", False)): was = getattr(now, name); setattr(now, name, value); assert s.once() is None and not brain.log, name; setattr(now, name, was)
+    for name, value in (("away", False), ("free", 2.0), ("on", False)): was = getattr(now, name); setattr(now, name, value); assert s.once() is None and not brain.log, name; setattr(now, name, was)
     assert s.once() == 1
 
 
@@ -32,7 +32,7 @@ def test_it_stops_the_moment_youre_back_or_your_apps_need_room(made):
     s, brain, now, did = made
     def work(ask, may): now.away = False; did.append(ask([], {})); return 0
     s.add("Reading", lambda: True, work); s.add("Ideas", lambda: True, lambda ask, may: did.append("never")); s.once(); assert did == [{"stopped": True}] and brain.log == ["woke", "slept"]
-    now.away = True; s._memory = (-1e9, 0); s.now = "x"; now.free = 1.0; assert not s.may()
+    now.away = True; s._memory = (-1e9, 0); s.now = "x"; now.free = .9; assert not s.may()
 
 
 def test_awake_all_day_if_you_want(made): s, brain, now, did = made; now.always = True; s.add("Reading", lambda: True, lambda ask, may: 1); s.once(); assert brain.log == ["woke"]

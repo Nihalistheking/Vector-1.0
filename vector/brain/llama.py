@@ -275,7 +275,7 @@ class LlamaBrain(Brain):
     def _ask(self, server: _Server, messages: list[dict], cancel: Event, max_tokens: int, more: dict | None = None) -> Iterator[str]:
         body = json.dumps({"messages": messages, "stream": True, "max_tokens": max_tokens,
                            "temperature": self.settings.get("temperature", 0.3), "top_p": 0.9, "top_k": 20, **(more or {})})
-        conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=120)
+        conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=1200 if server.mode == LOW else 120)  # its light mode reads about ten words a second before it says anything
         done = Event()
         try:
             conn.connect()
