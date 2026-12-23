@@ -1,79 +1,180 @@
-"""The free models online, against a pretend OpenRouter on this Mac. Nothing is ever sent to the real one."""
+"""Google's and Groq's free models, against pretend ones on this Mac. Nothing is ever sent to the real services."""
 import json
 import threading
 import time
+import tomllib
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace as Bag
 
 import pytest
 
-from vector.brain import free as module, picker
+from vector.brain import free as module
 from vector.brain.base import Brain, BrainError
 from vector.brain.free import FreeBrain
 from vector.brain.switchboard import Switchboard
 from vector.core.session import Session
 
+SETTINGS = tomllib.loads((Path(__file__).parents[1] / "settings.toml").read_text())["brains"]
+QWEN, SMALL, BIG, LITE, HELIUM, HYDROGEN = "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen"
+
 
 @pytest.fixture
-def router(tmp_path, monkeypatch):
-    """`says` maps a model to what it does: words, a status code, or "slow"."""
-    monkeypatch.setattr(module, "LIST", tmp_path / "free.json"); box = Bag(says={}, seen=[], key=200, left=41, offers=["fast:free", "smart:free", "spare:free"], extra={})
+def web():
+    """Both services at once. `says` maps a model to words, "slow", or (status, body, headers). `keys` are the ones that work."""
+    box = Bag(says={}, seen=[], keys={"google": "g-key", "groq": "q-key"}, offers={"google": [HELIUM, HYDROGEN, LITE], "groq": [QWEN, SMALL, BIG]}, heads={}, refuse=401, why="{}")
     class Pretend(BaseHTTPRequestHandler):
         log_message = lambda *a: None
-        def give(self, code, body, **head): self.send_response(code); [self.send_header(k.replace("_", "-"), v) for k, v in head.items()]; self.end_headers(); self.wfile.write(body)
+        def give(self, code, body, heads={}): self.send_response(code); [self.send_header(k, v) for k, v in heads.items()]; self.end_headers(); self.wfile.write(body.encode())
+        def who(self): return self.path.split("/")[1], self.headers["Authorization"].removeprefix("Bearer ")
         def do_GET(self):
-            if self.path.endswith("/models"): box.seen.append(("models", self.headers.get("Authorization"))); return self.give(200, json.dumps({"data": [{"id": m, "name": f"Maker: {m[:-5].title()} (free)", "reasoning": {"mandatory": m.startswith("smart")}, **box.extra.get(m, {})} for m in box.offers]}).encode())
-            self.give(box.key, json.dumps({"data": {"free_model_daily_requests": {"used": 9, "limit": 50, "remaining": box.left}}}).encode())
+            at, key = self.who(); box.seen.append((at, key, "models"))
+            self.give(200, json.dumps({"data": [{"id": ("models/" if at == "google" else "") + m} for m in box.offers[at]]})) if key == box.keys[at] else self.give(box.refuse, box.why)
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); box.seen.append((body["model"], self.headers["Authorization"], body)); does = box.says.get(body["model"], "Hello there.")
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); at, key = self.who(); box.seen.append((at, key, body["model"], body)); does = box.says.get(body["model"], "Hello there.")
+            does = does(body) if callable(does) else does
+            if key != box.keys[at]: does = (401, "bad key")
             if does == "slow": time.sleep(1.2); does = "late"
-            if isinstance(does, tuple): return self.give(does[0], json.dumps({"error": {"message": does[1]}}).encode(), **(does[2] if len(does) > 2 else {}))
-            chunks = "".join(f"data: {json.dumps({'choices': [{'delta': {'content': w + ' '}}]})}\n\n" for w in does.split()); self.give(200, f": OPENROUTER PROCESSING\n\n{chunks}data: [DONE]\n\n".encode())
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Pretend); threading.Thread(target=server.serve_forever, daemon=True).start()
-    b = box.brain = FreeBrain({"label": "Free", "address": f"http://127.0.0.1:{server.server_port}/api/v1", "quick": ["fast:free", "spare:free"], "strong": ["smart:free", "spare:free"], "keep_back": 15}); b.key = lambda: "sk-or-test"
-    box.ask = lambda effort="easy": "".join(b.reply([{"role": "user", "content": "hi"}], Event(), effort)).strip(); yield box; server.shutdown()
+            if isinstance(does, tuple): return self.give(does[0], json.dumps({"error": {"message": does[1]}}), does[2] if len(does) > 2 else {})
+            self.give(200, "".join(f"data: {json.dumps({'choices': [{'delta': {'content': w + ' '}}]})}\n\n" for w in does.split()) + "data: [DONE]\n\n", box.heads.get(body["model"], {}))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Pretend); threading.Thread(target=server.serve_forever, args=(.02,), daemon=True).start(); s = json.loads(json.dumps(SETTINGS["free"]))
+    for name in ("google", "groq"): s[name]["address"] = f"http://127.0.0.1:{server.server_port}/{name}"
+    b = box.brain = FreeBrain(s); b.keys = dict(box.keys); box.ask = lambda effort="easy": "".join(b.reply([{"role": "user", "content": "hi"}], Event(), effort)).strip()
+    box.asked = lambda: [x[2] for x in box.seen if x[2] != "models"]; yield box; server.shutdown()
 
 
-def test_it_answers_and_counts(router):
-    b = router.brain; b.refresh(); assert router.seen[0] == ("models", None), "looking at the list says nothing about you"; assert b.check() == "" and (b.left, b.limit) == (41, 50); assert router.ask() == "Hello there." and b.left == 40 and router.seen[-1][1] == "Bearer sk-or-test"
-    assert router.seen[-1][2]["reasoning"] == {"enabled": False}; router.ask("strong"); assert router.seen[-1][0] == "smart:free" and router.seen[-1][2]["reasoning"] == {"effort": "low", "exclude": True} and b.named("strong") == "Smart"
+# Which one answers
+def test_groq_takes_easy_questions_without_stopping_to_think(web): assert web.ask("easy") == "Hello there." and web.asked() == [QWEN] and web.seen[-1][3]["reasoning_effort"] == "none"
 
 
-def test_the_next_one_steps_in(router, monkeypatch):
-    b = router.brain; router.says = {"fast:free": (503, "down"), "spare:free": "<think>hmm</think> From the spare."}; assert router.ask() == "From the spare."; router.seen.clear(); assert router.ask() == "From the spare." and [s[0] for s in router.seen] == ["spare:free"], "one that just failed is left alone for a bit"
-    router.says["spare:free"] = (502, "down"); b._tired.clear()
-    with pytest.raises(BrainError, match="busy"): router.ask()
+def test_google_stands_in_for_claude(web): assert web.ask("strong") == "Hello there." and web.asked() == [HELIUM] and web.seen[-1][3]["reasoning_effort"] == "low"
 
 
-def test_a_model_that_stops_being_free_is_dropped(router):
-    b = router.brain; b.refresh(); router.extra["smart:free"] = {"expiration_date": "2020-01-01"}; b.refresh(); assert b.models("strong") == ["spare:free"]; router.offers = ["other:free"]; b.refresh(); assert b.models("strong") == [module.ANY] and b.named("strong") == "a free model"
-    fresh = FreeBrain({"label": "x"}); assert "other:free" in fresh._there, "remembered for next time"
+def test_each_service_only_ever_sees_its_own_key(web): web.ask("easy"); web.ask("strong"); web.brain.check("google"); web.brain.check("groq"); assert {(x[0], x[1]) for x in web.seen} == {("google", "g-key"), ("groq", "q-key")}
 
 
-@pytest.mark.parametrize("answer, says", [((401, "no"), "didn't accept your key"), ((402, "no"), "out of credit"), ((429, "Rate limit exceeded: free-models-per-day", {"X_RateLimit_Remaining": "0", "X_RateLimit_Reset": str(int((time.time() + 9000) * 1000))}), "used up for today")])
-def test_it_says_plainly_what_is_wrong(router, answer, says):
-    router.says = {"fast:free": answer}
-    with pytest.raises(BrainError, match=says): router.ask()
-    assert router.brain.unavailable_reason() and not router.brain.spare()
+def test_they_have_names_you_can_say(web): assert (web.brain.named("easy"), web.brain.named("strong")) == ("Qwen3.8 27B", "Gemini Helium")
 
 
-def test_it_asks_nothing_without_a_key(router):
-    b = router.brain; b.key = lambda: ""; assert b.check() == module.NO_KEY
-    with pytest.raises(BrainError, match="no key"): router.ask()
-    assert not router.seen; b.key = lambda: "bad"; router.key = 401; assert "accept" in b.check() and "accept" in b.unavailable_reason()
+def test_openrouter_is_gone(): assert "openrouter" not in json.dumps(SETTINGS).lower() and "openrouter" not in Path(module.__file__).read_text().lower()
 
 
-def test_stopping_and_waiting(router, monkeypatch):
-    router.says = {"fast:free": "slow"}; stop = Event(); t = time.monotonic(); threading.Timer(.15, stop.set).start(); assert "".join(router.brain.reply([], stop, "easy")) == "" and time.monotonic() - t < .9
-    real = FreeBrain._ask; monkeypatch.setattr(FreeBrain, "_ask", lambda s, m, msgs, c, patience, plain=False: real(s, m, msgs, c, .2, plain)); assert router.ask() == "Hello there." and router.seen[-1][0] == "spare:free", "too slow, so the next one"
+# When one can't
+def test_the_next_model_steps_in(web): web.says = {QWEN: (503, "down")}; assert web.ask() == "Hello there." and web.asked() == [QWEN, SMALL]
 
 
-def test_one_that_wont_be_told_how_to_think_still_answers(router):
-    real = router.says; calls = []
-    class Fussy(dict):
-        def get(self, m, d=None): calls.append(m); return (400, "reasoning not supported") if len(calls) == 1 else "Fine."
-    router.says = Fussy(); assert router.ask() == "Fine." and "reasoning" not in router.seen[-1][2]
+def test_one_that_just_failed_is_left_alone_for_a_bit(web): web.says = {QWEN: (503, "down")}; web.ask(); web.seen.clear(); web.ask(); assert web.asked() == [SMALL]
+
+
+def test_groq_backs_up_google(web): web.says = {HELIUM: (503, "x"), HYDROGEN: (503, "x")}; assert web.ask("strong") == "Hello there." and web.asked()[-1] == BIG
+
+
+def test_google_backs_up_groq(web): web.says = {QWEN: (503, "x"), SMALL: (503, "x")}; assert web.ask() == "Hello there." and web.asked()[-1] == LITE
+
+
+def test_with_one_key_that_service_does_everything(web):
+    web.brain.keys = {"groq": "q-key"}; web.ask("strong"); assert web.asked() == [BIG]
+    web.brain.keys = {"google": "g-key"}; web.ask("easy"); assert web.asked()[-1] == LITE
+
+
+def test_nothing_is_asked_without_a_key(web):
+    web.brain.keys = {}
+    with pytest.raises(BrainError, match="no key"): web.ask()
+    assert not web.seen and not web.brain.spare() and web.brain.unavailable_reason()
+
+
+def test_when_nobody_can_it_says_so(web):
+    web.says = dict.fromkeys([QWEN, SMALL, LITE], (503, "x"))
+    with pytest.raises(BrainError, match="busy"): web.ask()
+
+
+def test_a_model_they_stop_offering_is_skipped(web): web.offers["google"] = [HYDROGEN, LITE]; assert web.brain.check("google") == "" and web.brain.named("strong") == "Gemini 4 Hydrogen"
+
+
+def test_one_that_wont_be_told_how_to_think_still_answers(web): web.says = {QWEN: lambda body: (400, "no such setting") if "reasoning_effort" in body else "Fine."}; assert web.ask() == "Fine." and web.asked() == [QWEN, QWEN]
+
+
+def test_thinking_out_loud_is_never_heard(web): web.says = {QWEN: "<think>hmm let me see</think> Lima."}; assert web.ask() == "Lima."
+
+
+# Keys
+def test_a_bad_key_only_stops_its_own_service(web):
+    web.brain.keys["groq"] = "wrong"; assert web.ask() == "Hello there." and web.asked()[-1] == LITE and "Groq" in web.brain.trouble["groq"] and web.brain.unavailable_reason() is None
+
+
+@pytest.mark.parametrize("code", [400, 401, 403])
+def test_checking_a_key_says_if_it_is_wrong(web, code): web.refuse = code; web.brain.keys["google"] = "wrong"; assert "Google didn't accept" in web.brain.check("google"); web.brain.keys["google"] = "g-key"; assert web.brain.check("google") == "" and not web.brain.trouble
+
+
+def test_it_says_when_google_wants_you_verified_first(web): web.refuse, web.why = 403, '{"error": {"status": "FREE_TIER_VERIFICATION_REQUIRED"}}'; web.brain.keys["google"] = "new"; assert "verify" in web.brain.check("google") and "accept" not in web.brain.trouble["google"]
+
+
+# Running out
+def test_groq_says_how_many_are_left(web): web.heads = {QWEN: {"x-ratelimit-remaining-requests": "93"}}; web.ask(); assert web.brain.left["groq"] == 93
+
+
+def test_a_used_up_day_rests_that_model_until_it_resets(web):
+    web.says = {QWEN: (429, "Rate limit", {"x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "2h30m5.5s"})}; web.ask(); assert 8990 < web.brain.resting(f"groq:{QWEN}") < 9010 and web.asked() == [QWEN, SMALL]
+
+
+def test_a_busy_minute_is_only_a_short_rest(web): web.says = {QWEN: (429, "Rate limit", {"x-ratelimit-remaining-requests": "50", "retry-after": "7"})}; web.ask(); assert 0 < web.brain.resting(f"groq:{QWEN}") <= 7
+
+
+def test_googles_day_starts_over_at_midnight_in_california(web, monkeypatch):
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr(module, "now_there", lambda: datetime(2026, 12, 22, 21, 0, tzinfo=ZoneInfo("America/Los_Angeles"))); web.says = {HELIUM: (429, "Quota exceeded for quota metric GenerateRequestsPerDayPerProjectPerModel-FreeTier")}; web.ask("strong"); assert 10_700 < web.brain.resting(f"google:{HELIUM}") < 10_900 and web.asked() == [HELIUM, HYDROGEN]
+
+
+def test_google_saying_no_again_and_again_rests_it_longer(web):
+    web.says = {HELIUM: (429, "quota_exceeded")}; rests = []
+    for _ in range(3): web.brain._tired.clear(); web.ask("strong"); rests.append(web.brain.resting(f"google:{HELIUM}"))
+    assert rests[0] <= 60 < rests[1] < rests[2] and rests[2] > 3000
+
+
+def test_used_up_everywhere_says_so(web):
+    gone = (429, "x", {"x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "5h0m0s"}); web.says = {QWEN: gone, SMALL: gone, LITE: (429, "PerDay")}
+    with pytest.raises(BrainError): web.ask()
+    assert not web.brain.spare() and web.brain.unavailable_reason() is None, "the ones for when Claude runs out are still there"
+
+
+# Stopping
+def test_stopping_is_quick(web): web.says = {QWEN: "slow"}; stop = Event(); t = time.monotonic(); threading.Timer(.15, stop.set).start(); assert "".join(web.brain.reply([], stop, "easy")) == "" and time.monotonic() - t < .9
+
+
+def test_one_that_takes_too_long_is_passed_over(web, monkeypatch): web.says = {QWEN: "slow"}; monkeypatch.setitem(module.PATIENCE, "easy", .2); assert web.ask() == "Hello there." and web.asked() == [QWEN, SMALL]
+
+
+# Putting a key in
+@pytest.fixture
+def app(monkeypatch):
+    from vector import app as V
+    kept, said, shown = {}, [], []; monkeypatch.setattr(V.keychain, "save", lambda name, secret: kept.update({name: secret}) or True); monkeypatch.setattr(V.keychain, "forget", lambda name: kept.pop(name, None)); monkeypatch.setattr(V.AppHelper, "callAfter", lambda do, *a: do(*a))
+    brain = Bag(keys={}, trouble={}, check=lambda which: "" if brain.keys[which] == "a-good-key-from-them" else f"{which} didn't accept that key.", forget=lambda which: brain.keys.pop(which, None), names={"google": "Google", "groq": "Groq"})
+    me = Bag(brains=Bag(free=brain), bus=Bag(send=lambda what, words: said.append(words)), hud=Bag(hear=lambda *a: said.append(a[1])), showFree=lambda: shown.append(1), kept=kept, said=said, shown=shown); me.connect = lambda which, typed: (monkeypatch.setattr(V.login, "ask", lambda *a: typed and {"key": typed}), V.VectorApp.connectFree(me, which)); me.forget = lambda which: V.VectorApp.forgetFree(me, which); return me
+
+
+def wait(what):
+    ends = time.monotonic() + 2
+    while not what() and time.monotonic() < ends: time.sleep(.01)
+    assert what()
+
+
+def test_a_key_that_works_is_kept(app): app.connect("groq", "a-good-key-from-them"); wait(lambda: app.said); assert app.kept == {"free-groq": {"key": "a-good-key-from-them"}} and app.brains.free.keys["groq"]
+
+
+def test_a_key_that_doesnt_is_not(app): app.connect("google", "a-bad-key-from-somewhere"); wait(lambda: app.said); assert not app.kept and not app.brains.free.keys and "accept" in app.said[0]
+
+
+def test_a_bad_new_key_leaves_the_good_old_one(app): app.connect("groq", "a-good-key-from-them"); wait(lambda: app.kept); app.said.clear(); app.connect("groq", "a-bad-key-from-somewhere"); wait(lambda: app.said); assert app.kept["free-groq"]["key"] == app.brains.free.keys["groq"] == "a-good-key-from-them"
+
+
+def test_controls_shows_each_service_on_its_own(web):
+    web.brain.keys = {"groq": "wrong"}; web.brain.check("groq"); google, groq = web.brain.state(); assert (google["id"], google["name"], google["on"], google["model"], google["job"]) == ("google", "Google", False, "Gemini Helium", "strong") and groq["on"] and "accept" in groq["says"] and groq["job"] == "easy" and "wrong" not in json.dumps(web.brain.state())
+
+
+def test_removing_a_key(app): app.connect("groq", "a-good-key-from-them"); wait(lambda: app.kept); app.forget("groq"); assert not app.kept and not app.brains.free.keys
 
 
 # Who answers
@@ -86,10 +187,10 @@ class Claude(Brain):
     def unavailable_reason(self): return self.reason
     def reply(self, m, c, e=None): yield "claude"
 class Free(Brain):
-    cloud, trusted, reason, left = True, False, None, 40
+    cloud, trusted, reason, easy = True, False, None, True
     def unavailable_reason(self): return self.reason
-    def spare(self): return not self.reason and self.left > 15
-    def named(self, effort): return "Nemo 3" if effort == "easy" else "GLM 5"
+    def spare(self): return not self.reason and self.easy
+    def named(self, effort): return "Nemo 3" if effort == "easy" else "Gemini 5"
     def reply(self, m, c, e=None): yield "free"
 
 
@@ -99,7 +200,7 @@ def board():
 
 def test_who_answers_what():
     b = board(); assert b.pick("Tell me a joke").label == "Nemo 3" and b.pick("Explain osmosis").brain is b.cloud and b.pick("Use Qwen: tell me a joke").brain is b.brains["local"]
-    b.free.left = 12; assert b.pick("Tell me a joke").brain is b.brains["local"], "the last ones are kept for when Claude runs out"; b.cloud.reason = "Claude is nearly used up."; p = b.pick("Explain osmosis"); assert (p.label, p.effort, p.notice) == ("GLM 5", "strong", "Claude is nearly used up. I'll use GLM for now.") and b.cloud_can_cover()
+    b.free.easy = False; assert b.pick("Tell me a joke").brain is b.brains["local"], "none left today"; b.cloud.reason = "Claude is nearly used up."; p = b.pick("Explain osmosis"); assert (p.label, p.effort, p.notice) == ("Gemini 5", "strong", "Claude is nearly used up. I'll use Gemini for now.") and b.cloud_can_cover()
     b.free.reason = "x"; p = b.pick("Explain osmosis"); assert p.brain is b.brains["local"] and not b.cloud_can_cover()
 
 

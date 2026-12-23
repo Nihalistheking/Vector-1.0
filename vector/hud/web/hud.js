@@ -175,7 +175,7 @@ function top() {
   const t = clock(); $('#clock').textContent = t.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); $('#date').textContent = t.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
   const dot = (label, cls = '') => `<span class="${cls}">${label}</span>`;
   const phone = live.phone, calls = live.call ? dot('On a call') : phone?.call ? dot('On a call with your phone') : phone?.here ? dot('Phone connected') : '';
-  $('#status').innerHTML = calls + (sample() ? dot('Sample day', 'warn') : '') + (choices.qwen === 'away' ? ((live.free || (bridge ? {} : SAMPLE.free)).on && !live.free?.says ? dot('Free model ready') : '') : dot(bridge && !ready.brain ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, bridge && !ready.brain ? 'off' : '')) + dot(!bridge ? 'Claude ready' : !live.claude ? 'Waking up Claude' : !live.claude.on ? 'Claude not signed in' : live.claude.resting ? `Claude resting until ${esc(live.claude.until)}` : 'Claude ready', !bridge || live.claude?.on && !live.claude.resting ? '' : 'off');
+  $('#status').innerHTML = calls + (sample() ? dot('Sample day', 'warn') : '') + (choices.qwen === 'away' ? (frees().some(f => f.on && !f.says) ? dot('Free models ready') : '') : dot(bridge && !ready.brain ? `Waking up ${esc(live.brain)}` : `${esc(live.brain)} ready`, bridge && !ready.brain ? 'off' : '')) + dot(!bridge ? 'Claude ready' : !live.claude ? 'Waking up Claude' : !live.claude.on ? 'Claude not signed in' : live.claude.resting ? `Claude resting until ${esc(live.claude.until)}` : 'Claude ready', !bridge || live.claude?.on && !live.claude.resting ? '' : 'off');
   clockface();
 }
 
@@ -192,7 +192,7 @@ const TRIES = [
   {ask: 'Email my teacher about the lab', path: 'you ears pick claude safe hands out', need: 0, pick: 1, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'Writing to a teacher matters, so it goes to Claude.', 'Claude drafts the email.', 'Sending is risky, so Vector reads it to you and waits for a yes.', 'You say yes, and it sends from your Gmail.', '“Sent to Ms. Rivera.”']},
   {ask: 'Submit my essay', path: 'you ears pick qwen safe', need: 0, pick: 0, halt: true, log: ['You hold the talk key and ask.', 'Your voice becomes text on this Mac.', 'Opening a page is really easy.', 'Vector finds the assignment page.', 'It stops here. You always press Submit yourself.']},
   {ask: 'Mom texts you', path: 'inbox list out', log: ['A text arrives. It’s read on this Mac and never sent to Claude.', 'Mom is in Family, so your list says to read it out loud.', '“Mom says, dinner at seven?”']},
-  {ask: 'Claude drops under 10%', path: 'you ears pick qwen out', need: 1, pick: 0, log: ['You ask for something hard.', 'Your voice becomes text on this Mac.', 'Less than 10% of your Claude limit is left.', 'The best free model takes over until the limit resets.', '“Claude is nearly used up. I’ll use GLM for now.”']}];
+  {ask: 'Claude drops under 10%', path: 'you ears pick qwen out', need: 1, pick: 0, log: ['You ask for something hard.', 'Your voice becomes text on this Mac.', 'Less than 10% of your Claude limit is left.', 'The best free model takes over until the limit resets.', '“Claude is nearly used up. I’ll use Gemini for now.”']}];
 const DO = {read: 'Read it out loud', name: 'Say who it’s from', card: 'Show a silent card', ignore: 'Ignore it'}, APPS = {any: 'Any app', texts: 'Texts only', gmail: 'Gmail only'}, DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'], DAYNAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const pickOne = (id, options, now, extra = '') => `<select id="${id}" ${extra}>${Object.entries(options).map(([k, v]) => `<option value="${esc(k)}"${k === now ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
 const toggle = (key, label) => `<button class="switch" role="switch" data-toggle="${key}" aria-checked="${!!choices[key]}" aria-label="${label}"></button>`;
@@ -324,12 +324,10 @@ function yourPhone() {
     + (p.code ? `<div class="pairing"><img src="${esc(p.qr)}" alt="A code for your phone’s camera, which opens ${esc(p.url)}"><div><p>Point your phone’s camera at this, and put Vector on your home screen.</p><p class="soft">Then type</p><b class="big1">${esc(p.code)}</b><p class="soft">It works once, for ten minutes. No camera? Go to ${esc(p.url.replace(/^https:\/\/|\/$/g, ''))}</p></div></div>` : `<div class="chips">${button('code', p.phones.length ? 'Pair another' : 'Show the code')}${p.phones.length ? button('forget', 'Remove all phones') : ''}${button('off', 'Turn off')}</div>`)
     + awake();
 }
-// The free models online, with your own key
-function freeOnes(line) {
-  const f = live.free || (bridge ? {} : SAMPLE.free), button = (what, text) => `<button data-tell="free" data-value="${what}">${text}</button>`;
-  if (!f.on) return line('Free models', 'For easy questions, and when Claude runs out. They need your own OpenRouter key, and they’re never told anything about you.', `${button('site', 'Get a key')} ${button('add', 'Add it')}`);
-  return line('Free models', f.says ? `<span class="warn">${esc(f.says)}</span>` : `${esc(f.quick)} for easy ones, ${esc(f.strong)} when Claude runs out.${f.left == null ? '' : ` ${f.left}${f.limit ? ` of ${f.limit}` : ''} left today.`}`, button('add', 'New key') + button('remove', 'Remove'));
-}
+// The free models online, with your own keys
+const frees = () => live.free || (bridge ? [] : SAMPLE.free);
+const freeOnes = line => frees().map(f => { const button = (what, text) => `<button data-tell="free" data-value="${what}:${f.id}">${text}</button>`, job = f.job === 'easy' ? 'Takes easy questions' : 'Fills in when Claude runs out';
+  return line(esc(f.name), f.on && f.says ? `<span class="warn">${esc(f.says)}</span>` : `${job}, with ${esc(f.model)}.${f.on ? f.left == null ? '' : ` ${f.left} left today.` : ' Needs your own free key.'}`, f.on ? button('add', 'New key') + button('remove', 'Remove') : button('site', 'Get a key') + button('add', 'Add it')); }).join('');
 // Vector's own contact in Messages
 function texting() {
   const t = live.texts || (bridge ? {} : SAMPLE.texts), button = (what, text) => `<button data-tell="texts" data-value="${what}">${text}</button>`, code = c => c ? `<b class="digits">${esc(c.slice(0, 3))} ${esc(c.slice(3))}</b>` : 'the code';

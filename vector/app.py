@@ -65,6 +65,7 @@ from .voice.player import Player
 
 log = logging.getLogger("vector")
 SCREENS = ("Home", "Chat", "School", "Activity", "Workflow", "Alerts", "Controls")
+KEY_PAGES = {"google": "https://aistudio.google.com/apikey", "groq": "https://console.groq.com/keys"}
 PHONE_BUTTONS = ("set_up", "get", "open", "connect", "help", "code", "forget", "off")
 KEY_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
 
@@ -106,9 +107,10 @@ class VectorApp(F.NSObject):
         s["brain"]["active"] = self.choices.now["brain"]
         self.brains = Switchboard(s)
         self.brains.nap = self.choices.now["qwen"] == "away"  # Qwen4 only wakes for its own shift, or if nobody else can answer
-        self.freeKey = str((keychain.load("openrouter") or {}).get("key", ""))
-        if self.brains.free:
-            self.brains.free.key, self.brains.free.changed = lambda: self.freeKey, lambda: AppHelper.callAfter(self.showFree)
+        if free := self.brains.free:
+            keychain.forget("openrouter")  # Vector used it for a day, before Google and Groq
+            free.keys = {name: saved["key"] for name in free.names if (saved := keychain.load(f"free-{name}"))}
+            free.changed = lambda: AppHelper.callAfter(self.showFree)
         if self.brains.cloud:
             self.brains.cloud.on_limits = lambda _: AppHelper.callAfter(self.showClaude)
         ears = build("ears", s["ears"])
@@ -888,12 +890,14 @@ class VectorApp(F.NSObject):
         elif what == "permit" and value in {p.id for p in permissions.ALL}:
             Thread(target=permissions.ask_one, args=(value,), daemon=True).start()
         elif what == "free" and self.brains.free:
-            if value == "add":
-                AppHelper.callAfter(self.connectFree)
-            elif value == "site":
-                A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_("https://openrouter.ai/settings/keys"))
-            elif value == "remove":
-                self.forgetFree()
+            do, _, which = str(value).partition(":")
+            if which in KEY_PAGES:
+                if do == "add":
+                    AppHelper.callAfter(self.connectFree, which)
+                elif do == "site":
+                    A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(KEY_PAGES[which]))
+                elif do == "remove":
+                    self.forgetFree(which)
         elif what == "sign_in" and self.brains.cloud:
             self.signInToClaude()
 
@@ -928,9 +932,9 @@ class VectorApp(F.NSObject):
         cloud, local = self.brains.cloud, self.brains.brain
         found = [("Talk key", bool(self.keys.start()), "Hold Right Option in any app"), ("Claude", bool(cloud and cloud.check_sign_in()), "Signed in with your plan" if cloud and cloud.signed_in else "Sign in under Connections"),
                  ("Qwen4", local.ready or not local.unavailable_reason(), "Ready" if local.ready else local.unavailable_reason() or "Asleep until you're away" if self.brains.nap else "Still waking up")]
-        if self.freeKey:
-            wrong = self.brains.free.check()
-            found.append(("Free models", not wrong, wrong or f"{self.brains.free.named('easy')} and {self.brains.free.named('strong')}"))
+        for which in list(self.brains.free.keys) if self.brains.free else ():
+            wrong = self.brains.free.check(which)
+            found.append((self.brains.free.names[which], not wrong, wrong or "Your key works"))
         show = lambda done: AppHelper.callAfter(self.hud.hear, "checks", {"done": done, "list": [{"what": w, "works": ok, "words": s} for w, ok, s in found]})
         show(False)
         for result in selftest.checks():
@@ -1036,38 +1040,35 @@ class VectorApp(F.NSObject):
     # The free models online
     @objc.python_method
     def showFree(self) -> None:
-        free = self.brains.free
-        if free:
-            self.hud.hear("free", {"on": bool(self.freeKey), "quick": free.named("easy"), "strong": free.named("strong"), "left": free.left, "limit": free.limit, "says": free.unavailable_reason() if self.freeKey else ""})
+        self.hud.hear("free", self.brains.free.state())
 
     @objc.python_method
-    def connectFree(self) -> None:
-        """You paste your own key into a Mac box, and it goes straight to your Keychain."""
-        typed = login.ask("Connect the free models", "Paste your key from openrouter.ai. It's kept in your Mac's Keychain, and only sent to OpenRouter. Free models may keep what you ask them, so Vector never tells them anything about you.",
-                          [("key", "OpenRouter key", True)])
+    def connectFree(self, which: str) -> None:
+        """You paste your own key into a Mac box, and it goes straight to your Keychain once it works."""
+        free = self.brains.free
+        name = free.names[which]
+        keeps = "Google may keep what you ask, and people there may read it" if which == "google" else "Groq says it doesn't keep what you ask unless something goes wrong"
+        typed = login.ask(f"Connect {name}", f"Paste your {name} key. It's kept in your Mac's Keychain, and only sent to {name}. {keeps}, so Vector never tells it anything about you.", [("key", f"{name} key", True)])
         if not typed:
             return
-        if not re.fullmatch(r"sk-or-[\w-]{20,200}", typed["key"]):
-            self.hud.hear("caption", "That doesn't look like an OpenRouter key. They start with sk-or.")
-            return
-        self.freeKey = typed["key"]
 
         def go() -> None:
-            self.brains.free.trouble = ""
-            self.brains.free.refresh()
-            wrong = self.brains.free.check()
-            if wrong and "accept" in wrong:
-                self.freeKey = ""
+            before = free.keys.get(which)
+            free.keys[which] = typed["key"]
+            if wrong := free.check(which):
+                free.forget(which)
+                if before:
+                    free.keys[which] = before
             else:
-                keychain.save("openrouter", {"key": self.freeKey})
+                keychain.save(f"free-{which}", {"key": typed["key"]})
             AppHelper.callAfter(self.showFree)
-            self.bus.send("caption", wrong or f"Connected. {self.brains.free.named('easy')} takes easy questions, and {self.brains.free.named('strong')} fills in when Claude runs out.")
+            self.bus.send("caption", wrong or f"{name} is connected.")
         Thread(target=go, name="free", daemon=True).start()
 
     @objc.python_method
-    def forgetFree(self) -> None:
-        keychain.forget("openrouter")
-        self.freeKey, self.brains.free.trouble, self.brains.free.left = "", "", None
+    def forgetFree(self, which: str) -> None:
+        keychain.forget(f"free-{which}")
+        self.brains.free.forget(which)
         self.showFree()
 
     @objc.python_method

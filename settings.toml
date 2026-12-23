@@ -44,12 +44,21 @@ guess_ahead = 3            # predicts a few words at a time, about a third faste
 temperature = 0.6          # higher is more playful, lower is more careful
 
 [brains.free]
-engine = "free"            # free models online, through OpenRouter. Your key goes in under Controls
+engine = "free"            # free models online. Your own keys go in under Controls
 label = "Free online model"
-# Best first. If one stops being free or stops answering, the next one takes over
-quick = ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-lightning:free"]   # for really easy things. These can answer without stopping to think
-strong = ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-super-vl:free"]   # for when Claude runs out
-keep_back = 15             # of the day's free questions, kept for when Claude runs out
+# "service:model", best first. When one is used up, can't be reached or stops being offered, the next takes over
+easy = ["groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b", "google:gemini-3.5-flash-lite"]                                        # for really easy things
+strong = ["google:gemini-helium", "google:gemini-4-hydrogen", "groq:openai/gpt-oss-120b", "google:gemini-3.5-flash-lite"]          # for when Claude runs out
+
+[brains.free.google]
+name = "Google"
+address = "https://generativelanguage.googleapis.com/v1beta/openai"
+think = { "gemini-helium" = { reasoning_effort = "low" }, "gemini-4-hydrogen" = { reasoning_effort = "low" }, "gemini-3.5-flash-lite" = { reasoning_effort = "minimal" } }
+
+[brains.free.groq]
+name = "Groq"
+address = "https://api.groq.com/openai/v1"
+think = { "qwen/qwen3.8-27b" = { reasoning_effort = "none", reasoning_format = "hidden" }, "openai/gpt-oss-20b" = { reasoning_effort = "low", include_reasoning = false }, "openai/gpt-oss-120b" = { reasoning_effort = "low", include_reasoning = false } }
 
 [brains.claude]
 engine = "claude"          # signed in with your Claude plan

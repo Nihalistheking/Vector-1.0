@@ -100,10 +100,10 @@ branch for each part of your life.
 ## Which brain answers
 
 - Sums, times, conversions and everyday commands need no AI at all.
-- **Free models online**, through OpenRouter with your own key, take the really easy questions, and stand in when Claude has under 10% left. The list is
-  in `settings.toml`, best first. If one stops being free, the next takes over by itself. They allow about 50 questions a day, and the last 15 are kept
-  for when Claude runs out. Free models may keep what they're sent, so they only get your question and the last few things said. Never your name, notes,
-  calendar, grades, messages, or any answer that used them.
+- **Free models online**, with your own free keys, added under Controls. Groq takes the really easy questions, and Google's Gemini stands in when Claude
+  has under 10% left. Each backs up the other. The lists are in `settings.toml`, best first, and when a model is used up for the day or stops being
+  offered, the next takes over. Google may keep what it's asked, and people there may read it. So both only get your question and the last few things
+  said. Never your name, notes, calendar, grades, messages, or any answer that used them.
 - **Claude**, signed in with your plan, takes everything else, always one step above what the job needs.
 - **Qwen4**, on this Mac, works in the empty space: when you've been away for five minutes, the Mac is plugged in and there's memory to spare. It reads
   what's new for your second brain, marks the day's answers, turns repeated weak spots into lessons, and suggests ideas on the Care page. An idea does

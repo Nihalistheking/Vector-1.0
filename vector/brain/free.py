@@ -1,33 +1,50 @@
-"""The best free models online, through OpenRouter. They take the really easy questions, and stand in when Claude runs out.
+"""Free models online, with your own keys: Groq for really easy questions, and Google for when Claude runs out. Each backs up the other.
 
-Free comes at a price: there are only so many a day, and whoever runs the model may keep what it's sent. So it only ever gets your question and
-what you two just said. It never gets your name, your notes, your calendar, anything private, or anything Vector looked up about you.
+Free comes at a price. There are only so many a day, and Google may keep what it's sent, and people there may read it. So they only ever get your
+question and what you two just said. Never your name, your notes, your calendar, anything private, or anything Vector looked up about you.
 """
 from __future__ import annotations
 
 import http.client
 import json
 import logging
+import re
 import socket
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from datetime import datetime, timedelta
 from threading import Event, Thread
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
-from ..core.choices import read_file, save_file
-from ..core.config import DATA
 from ..core.text import without
 from .base import Brain, BrainError
 
 log = logging.getLogger("vector.free")
-LIST = DATA / "free_models.json"     # what's on offer, looked up once a day. Free models come and go
-ANY = "openrouter/free"              # OpenRouter's own pick, for when none of ours are left
+PATIENCE = {"easy": 9, "strong": 30}   # seconds until the next one gets its turn
+RESTS = (60, 300, 3600)                # how long to leave one alone, each time it says it's had too many
 NO_KEY = "There's no key for the free models yet."
 
 
+def now_there() -> datetime:
+    """The time in California, where Google's day starts over."""
+    return datetime.now(ZoneInfo("America/Los_Angeles"))
+
+
+def seconds(text: str | None) -> float:
+    """"2h30m5.5s", "340ms" or "7" in seconds."""
+    found = re.findall(r"([\d.]+)(ms|h|m|s|$)", text or "")
+    return sum(float(n) * {"h": 3600, "m": 60, "s": 1, "ms": .001, "": 1}[unit] for n, unit in found)
+
+
+def spoken(model: str) -> str:
+    """"openai/gpt-oss-120b" the way you'd say it: "GPT OSS 120B"."""
+    return " ".join(w.upper() if re.fullmatch(r"gpt|oss|\d+b", w) else w[:1].upper() + w[1:] for w in model.split("/")[-1].split("-"))
+
+
 class _Next(Exception):
-    """This model can't right now, so try the next one. `rest` is how many seconds to leave it alone."""
+    """This model can't right now, so the next one tries. `rest` is how many seconds to leave it alone."""
     def __init__(self, why: str, rest: float = 120) -> None:
         super().__init__(why)
         self.rest = rest
@@ -38,128 +55,125 @@ class FreeBrain(Brain):
 
     def __init__(self, settings: dict) -> None:
         super().__init__(settings)
-        self.address = settings.get("address", "https://openrouter.ai/api/v1")
-        self.wanted = {"easy": list(settings.get("quick", [])), "strong": list(settings.get("strong", []))}
-        self.keep_back = int(settings.get("keep_back", 15))
-        self.key: Callable[[], str] = lambda: ""   # your own, out of the Keychain (see app.py)
+        self.lists = {"easy": list(settings["easy"]), "strong": list(settings["strong"])}   # "service:model", best first
+        self.names = {k: s["name"] for k, s in settings.items() if isinstance(s, dict)}
+        self.keys: dict[str, str] = {}             # your own, out of the Keychain (see app.py)
+        self.trouble: dict[str, str] = {}          # why a service can't be used until you do something
+        self.left: dict[str, int] = {}             # questions left today, for a service that says
         self.changed: Callable[[], None] = lambda: None
-        self.left: int | None = None               # free questions left today, once OpenRouter has said
-        self.limit: int | None = None
-        self.trouble = ""                          # why it can't be used until you do something
-        self._until, self._offline_at = 0.0, -1e9  # used up until then, and when the internet was last missing
-        self._tired: dict[str, float] = {}         # models that just failed, and when to try them again
-        self._there: dict[str, dict] = read_file(LIST, {}).get("models", {})
+        self._there: dict[str, set[str]] = {}      # what each service offers, once it has said
+        self._tired: dict[str, float] = {}         # models that can't right now, and when to try them again
+        self._again: Counter = Counter()           # how many times in a row each has had too many
+        self._offline_at = -1e9
 
-    # Whether it can be used
-    def unavailable_reason(self) -> str | None:
-        if not self.key():
+    # Whether they can be used
+    def resting(self, model: str) -> float:
+        return max(0.0, self._tired.get(model, 0) - time.time())
+
+    def _mine(self, kind: str) -> list[str]:
+        """The ones your keys can reach, best first."""
+        out = []
+        for one in self.lists[kind]:
+            service, model = one.split(":", 1)
+            if self.keys.get(service) and service not in self.trouble and model in self._there.get(service, {model}):
+                out.append(one)
+        return out
+
+    def usable(self, kind: str) -> list[str]:
+        return [one for one in self._mine(kind) if not self.resting(one)]
+
+    def unavailable_reason(self, kind: str = "strong") -> str | None:
+        if not any(self.keys.values()):
             return NO_KEY
-        if self.trouble:
-            return self.trouble
-        if time.time() < self._until or self.left == 0:
-            return "The free models are used up for today."
         if time.monotonic() - self._offline_at < 20:
             return "You're offline."
-        return None
+        if not self._mine(kind):
+            return next(iter(self.trouble.values()), NO_KEY)
+        return None if self.usable(kind) else "The free models are used up for now."
 
     def spare(self) -> bool:
-        """Whether there's enough left today to spend one on something easy, and still have some for when Claude runs out."""
-        return not self.unavailable_reason() and (self.left is None or self.left > self.keep_back)
+        """Whether one can take something really easy."""
+        return not self.unavailable_reason("easy")
 
-    # Which model
-    def models(self, effort: str) -> list[str]:
-        """The ones to try, best first: still on offer, and not one that just failed."""
-        kind = "easy" if effort == "easy" else "strong"
-        there = [m for m in self.wanted[kind] if not self._there or m in self._there] or [ANY]
-        return [m for m in there if self._tired.get(m, 0) < time.time()] or there[:1]
+    def named(self, kind: str) -> str:
+        return spoken(((self.usable(kind) or self._mine(kind) or self.lists[kind])[0]).split(":", 1)[1])
 
-    def named(self, effort: str) -> str:
-        model = self.models(effort)[0]
-        known = (self._there.get(model) or {}).get("name") or model.split("/")[-1].split(":")[0].replace("-", " ").title()
-        return known.split(": ")[-1].replace(" (free)", "") if model != ANY else "a free model"
+    # Your keys
+    def forget(self, service: str) -> None:
+        for kept in (self.keys, self.trouble, self.left, self._there):
+            kept.pop(service, None)
 
-    # Looking after itself
-    def _get(self, path: str, key: bool = True) -> tuple[int, dict]:
+    def state(self) -> list[dict]:
+        """What Controls shows. Never the keys themselves."""
+        out = []
+        for service, name in self.names.items():
+            job = next(kind for kind in ("strong", "easy") if self.lists[kind][0].startswith(f"{service}:"))
+            first = next(one for one in [*self._mine(job), *self.lists[job]] if one.startswith(f"{service}:"))
+            out.append({"id": service, "name": name, "job": job, "model": spoken(first.split(":", 1)[1]), "on": bool(self.keys.get(service)), "says": self.trouble.get(service, ""), "left": self.left.get(service)})
+        return out
+
+    def _refuse(self, service: str, said: str = "") -> str:
+        name = self.names[service]
+        self.trouble[service] = f"{name} wants you to verify your account first, on its own site." if "verif" in said.lower() else f"{name} didn't accept your key. Put in a new one under Controls."
+        self.changed()
+        return self.trouble[service]
+
+    def check(self, service: str) -> str:
+        """Whether a key works, by asking what's on offer. It costs nothing. Empty if all is well, or what's wrong."""
         import httpx
-        r = httpx.get(self.address + path, headers={"Authorization": f"Bearer {self.key()}"} if key else {}, timeout=15)
-        try:
-            return r.status_code, r.json()
-        except ValueError:
-            return r.status_code, {}
-
-    def check(self) -> str:
-        """Whether your key works, and what's left today. Empty if all is well, or what's wrong."""
-        if not self.key():
+        if not self.keys.get(service):
             return NO_KEY
         try:
-            code, said = self._get("/key")
-        except Exception:
-            return "I couldn't reach OpenRouter. Check your internet."
-        self.trouble = "OpenRouter didn't accept your key. Put in a new one under Controls." if code in (401, 403) else ""
-        today = (said.get("data") or {}).get("free_model_daily_requests") or {}
-        if isinstance(today.get("remaining"), (int, float)):
-            self.left, self.limit = max(0, int(today["remaining"])), int(today.get("limit") or 0) or None
-            self._until = 0.0
+            r = httpx.get(self.settings[service]["address"] + "/models", headers={"Authorization": f"Bearer {self.keys[service]}"}, timeout=15)
+            if r.status_code in (400, 401, 403):
+                return self._refuse(service, r.text)
+            r.raise_for_status()
+            self._there[service] = {str(m["id"]).removeprefix("models/") for m in r.json()["data"]}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return f"I couldn't reach {self.names[service]}. Try again in a moment."
+        self.trouble.pop(service, None)
         self.changed()
-        return self.trouble or ("" if code == 200 else "OpenRouter had a problem. Try again in a moment.")
-
-    def refresh(self) -> None:
-        """Looks up which free models there are today. Needs no key, and says nothing about you."""
-        try:
-            code, said = self._get("/models", key=False)
-        except Exception:
-            return
-        today = time.strftime("%Y-%m-%d")
-        found = {m["id"]: {"name": m.get("name", ""), "thinks": bool((m.get("reasoning") or {}).get("mandatory"))} for m in said.get("data") or []
-                 if str(m.get("id", "")).endswith(":free") and not (m.get("expiration_date") and str(m["expiration_date"])[:10] <= today)}
-        if code == 200 and found:
-            before, self._there = self.models("strong")[:1], found
-            save_file(LIST, {"day": today, "models": found})
-            if self.models("strong")[:1] != before:
-                log.info("The best free model is now %s", self.named("strong"))
-            self.changed()
+        return ""
 
     def watch(self) -> None:
-        """Runs on its own thread for as long as Vector is open."""
+        """Looks twice a day at what's on offer. Runs on its own thread for as long as Vector is open."""
         while True:
-            if self.key():
-                if read_file(LIST, {}).get("day") != time.strftime("%Y-%m-%d"):
-                    self.refresh()
-                self.check()
-            time.sleep(1800)
+            for service in list(self.keys):
+                self.check(service)
+            time.sleep(12 * 3600)
 
     # Answering
     def reply(self, messages: list[dict], cancel: Event, effort: str | None = None) -> Iterator[str]:
-        if reason := self.unavailable_reason():
+        kind = "easy" if effort == "easy" else "strong"
+        if reason := self.unavailable_reason(kind):
             raise BrainError(reason)
-        problem = ""
-        for model in self.models(effort or "strong"):
+        for one in self.usable(kind):
+            service, model = one.split(":", 1)
+            if service in self.trouble:
+                continue  # its key was just turned down
             started = False
             try:
-                for piece in without(self._ask(model, messages, cancel, 9 if effort == "easy" else 30), "think"):
+                for piece in without(self._ask(one, messages, cancel, PATIENCE[kind]), "think"):
                     started = started or bool(piece.strip())
                     yield piece
                 if started or cancel.is_set():
-                    if self.left:
-                        self.left -= 1
-                        self.changed()
+                    self._again.pop(one, None)
                     return
-                problem = "it said nothing"
-                self._tired[model] = time.time() + 120
+                raise _Next("it said nothing")
             except _Next as e:
-                problem = str(e)
-                self._tired[model] = time.time() + e.rest
+                self._tired[one] = time.time() + e.rest
+                log.warning("%s couldn't answer: %s", one, e)
+                self.changed()
                 if started:
                     raise BrainError("I lost contact with the free model. Try that again.") from e
-            log.warning("%s couldn't answer: %s", model, problem)
         raise BrainError("The free models are busy right now.")
 
-    def _ask(self, model: str, messages: list[dict], cancel: Event, patience: float, plain: bool = False) -> Iterator[str]:
-        thinks = (self._there.get(model) or {}).get("thinks", "glm" in model)
-        body = {"model": model, "messages": messages, "stream": True, "max_tokens": 2400 if thinks else 900, "temperature": self.settings.get("temperature", .5)}
+    def _ask(self, one: str, messages: list[dict], cancel: Event, patience: float, plain: bool = False) -> Iterator[str]:
+        service, model = one.split(":", 1)
+        at, key = urlsplit(self.settings[service]["address"]), self.keys[service]
+        body = {"model": model, "messages": messages, "stream": True}
         if not plain:
-            body["reasoning"] = {"effort": "low", "exclude": True} if thinks else {"enabled": False}
-        at = urlsplit(self.address)
+            body.update(max_tokens=2400, **self.settings[service].get("think", {}).get(model, {}))  # how little to think before answering
         conn = (http.client.HTTPSConnection if at.scheme == "https" else http.client.HTTPConnection)(at.netloc, timeout=60)
         done, late, began = Event(), Event(), Event()
         try:
@@ -177,24 +191,27 @@ class FreeBrain(Brain):
                             pass
                         return
             Thread(target=watch, daemon=True).start()
-            conn.request("POST", f"{at.path}/chat/completions", json.dumps(body), {"Content-Type": "application/json", "Authorization": f"Bearer {self.key()}"})
+            conn.request("POST", f"{at.path}/chat/completions", json.dumps(body), {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
             r = conn.getresponse()
+            if (left := r.getheader("x-ratelimit-remaining-requests") or "").isdigit():
+                self.left[service] = int(left)
+                self.changed()
+            if r.status == 400 and not plain:  # some won't be told how to think
+                done.set()
+                r.read()
+                yield from self._ask(one, messages, cancel, patience, plain=True)
+                return
             if r.status != 200:
-                if r.status == 400 and not plain:  # some models won't be told how to think
-                    done.set()
-                    r.read()
-                    yield from self._ask(model, messages, cancel, patience, plain=True)
-                    return
-                self._refused(r)
+                self._refused(one, r)
             for line in r:
                 if cancel.is_set():
                     return
                 line = line.decode("utf-8", "replace").strip()
                 if not line.startswith("data:") or (data := line[5:].strip()) == "[DONE]":
-                    continue  # it also sends little notes to keep the line open
+                    continue
                 event = json.loads(data)
                 if event.get("error"):
-                    raise _Next(str((event["error"] or {}).get("message", "a problem"))[:120])
+                    raise _Next(str(event["error"])[:120])
                 for choice in event.get("choices") or []:
                     if piece := (choice.get("delta") or {}).get("content"):
                         began.set()
@@ -212,22 +229,18 @@ class FreeBrain(Brain):
             done.set()
             conn.close()
 
-    def _refused(self, r) -> None:
+    def _refused(self, one: str, r) -> None:
         """What each refusal means. Always raises."""
-        try:
-            error = json.loads(r.read(4000)).get("error") or {}
-        except (ValueError, AttributeError):
-            error = {}
-        log.warning("OpenRouter said %s: %s", r.status, str(error.get("message", ""))[:160])
-        if r.status == 401:
-            self.trouble = "OpenRouter didn't accept your key. Put in a new one under Controls."
-        elif r.status == 402:
-            self._until = time.time() + 3600
-            raise BrainError("OpenRouter says that account is out of credit.")
-        elif r.status == 429 and r.getheader("X-RateLimit-Remaining") == "0" and "day" in str(error.get("message", "")).lower():
-            back = float(r.getheader("X-RateLimit-Reset") or 0) / 1000
-            self.left, self._until = 0, back if back > time.time() else time.time() + 3600
-        if reason := self.unavailable_reason():
-            self.changed()
-            raise BrainError(reason)
-        raise _Next(f"{r.status}", {400: 6 * 3600, 404: 6 * 3600, 429: 60, 403: 0}.get(r.status, 120))
+        service, said = one.split(":", 1)[0], r.read(4000).decode("utf-8", "replace")
+        if r.status in (401, 403):
+            raise _Next(self._refuse(service, said), 0)
+        if r.status != 429:
+            raise _Next(str(r.status), 6 * 3600 if r.status in (400, 404) else 120)
+        self._again[one] += 1
+        if r.getheader("x-ratelimit-remaining-requests") == "0":
+            raise _Next("used up for today", seconds(r.getheader("x-ratelimit-reset-requests")) or 3600)
+        if "perday" in said.lower().replace(" ", ""):
+            now = now_there()
+            midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            raise _Next("used up for today", (midnight - now).total_seconds())
+        raise _Next("too many at once", seconds(r.getheader("retry-after")) or RESTS[min(self._again[one], len(RESTS)) - 1])
