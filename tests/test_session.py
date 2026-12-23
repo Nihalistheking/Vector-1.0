@@ -41,7 +41,8 @@ class Player:
 
 
 class Brains:
-    brains, cloud, auto, shows_working, label, nap = {}, False, True, True, "Fake", False
+    brains, cloud, auto, shows_working, label, nap, trusted, ready = {}, False, True, True, "Fake", False, True, True
+    def after(self, pick, reason): return None
     def __init__(self): self.brain, self.pieces, self.seen, self.problem = self, ["It is noon, sir. ", "Shall I ring for lunch?"], [], None
     def pick(self, text): return Pick(self, "Fake")
     def start(self): pass

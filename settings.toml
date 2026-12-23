@@ -43,8 +43,16 @@ thinking = "off"           # low, high or xhigh make it slower to answer
 guess_ahead = 3            # predicts a few words at a time, about a third faster
 temperature = 0.6          # higher is more playful, lower is more careful
 
+[brains.free]
+engine = "free"            # free models online, through OpenRouter. Your key goes in under Controls
+label = "Free online model"
+# Best first. If one stops being free or stops answering, the next one takes over
+quick = ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-lightning:free"]   # for really easy things. These can answer without stopping to think
+strong = ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "nvidia/nemotron-3.5-super-vl:free"]   # for when Claude runs out
+keep_back = 15             # of the day's free questions, kept for when Claude runs out
+
 [brains.claude]
 engine = "claude"          # signed in with your Claude plan
 label = "Claude Opus 5.6"
 model = "claude-opus-5-6"
-keep_back_percent = 10     # below this much left, Qwen4 takes over
+keep_back_percent = 10     # below this much left, the free model takes over

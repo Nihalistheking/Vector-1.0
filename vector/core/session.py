@@ -61,6 +61,8 @@ WORK_IT_OUT = """If a question involves any maths, science calculation or logic,
 For everything else, answer straight away without <work>."""
 
 
+FREE = """You're standing in for Claude for a moment. You haven't been given anything about the user, such as their calendar, grades, messages, files or name. If a question needs that, say in one short sentence that you'll need Claude for it, and that it's back later."""
+
 FILLERS = ["Let me work that out.", "Let me see.", "One moment.", "Let me think."]
 
 
@@ -98,7 +100,7 @@ class Session:
         self.call_you = str(settings["brain"].get("call_you", "")).strip()
         self.history: list[dict] = []
         for brain in getattr(brains, "brains", {}).values():
-            brain.report = lambda step: self.bus.send("step", step)
+            brain.report = self._report
         self.facts = None   # given what you said, may add notes a brain needs, such as today's calendar (see core/facts.py)
         self.before = None  # given what you said, may answer it at once with no brain (see core/commands.py)
         self.state = LOADING
@@ -109,6 +111,12 @@ class Session:
         self._lock = Lock()
         self._jobs: Queue = Queue()
         Thread(target=self._work, name="session", daemon=True).start()
+
+    _looked = False
+
+    def _report(self, step: str) -> None:
+        self._looked = True  # it used something on this Mac or in your accounts, so a free model never hears about this answer
+        self.bus.send("step", step)
 
     # What the keys and the menu call. These return at once.
     def talk_down(self) -> None: self._jobs.put(self._down)
@@ -200,6 +208,7 @@ class Session:
         try:
             self._brain_problem = None
             if self.brains.nap and self.brains.cloud_can_cover(wait=10):
+                self.bus.send("progress", "brain")
                 return  # it wakes up when it's needed
             self.brains.start()
             self._prepare()
@@ -441,6 +450,7 @@ class Session:
 
         working: list[bool] = []
         elsewhere = False  # True if Claude answered, so the local brain has something to catch up on
+        personal, self._looked = False, False  # whether the answer used anything about you
         turn.say = say
         waiting = Timer(max(0.1, self.fill_after), fill)
         waiting.daemon = True
@@ -465,12 +475,13 @@ class Session:
             asked = f"[{datetime.now():%-I:%M %p}] {text}"
 
             def ask(pick):
-                nonlocal elsewhere
+                nonlocal elsewhere, personal
                 elsewhere = pick.brain.cloud
                 self.bus.send("pick", {"label": pick.label, "why": pick.why, "here": not pick.brain.cloud})
                 if pick.notice:
                     say(pick.notice)
-                notes = self.facts(text, pick.brain.cloud) if self.facts else ""
+                notes = self.facts(text, pick.brain.cloud) if self.facts and pick.brain.trusted else ""
+                personal = bool(notes)
                 for piece in pick.brain.reply(self._messages(asked + notes, pick.brain), turn.cancel, pick.effort):
                     whole.append(piece)
                     yield piece
@@ -482,12 +493,14 @@ class Session:
                     yield at_once
                     return
                 pick = self.brains.pick(text)
-                try:
-                    yield from ask(pick)
-                except BrainError as e:
-                    if whole or turn.cancel.is_set() or not pick.brain.cloud or not self.brains.auto:
-                        raise
-                    yield from ask(self.brains.instead(str(e)))  # Claude couldn't, so the local brain steps in
+                while True:
+                    try:
+                        yield from ask(pick)
+                        return
+                    except BrainError as e:  # it couldn't, so the next best steps in
+                        if whole or turn.cancel.is_set() or not (following := self.brains.after(pick, str(e))):
+                            raise
+                        pick = following
 
             for piece in without(without_working(pieces(), started=work_started), "card", got=lambda card: self.bus.send("card", card)):
                 turn.mark("first_word")
@@ -514,7 +527,7 @@ class Session:
                 cut_off = turn.cancel.is_set()
                 if self.learned_from and whole and not turn.private and not at_once:
                     self.learned_from(text, strip_working("".join(whole)))
-                self._remember(asked, " ".join(said) if cut_off else without_cards("".join(whole)), cut_off, turn.private)
+                self._remember(asked, " ".join(said) if cut_off else without_cards("".join(whole)), cut_off, turn.private, personal or self._looked)
                 if elsewhere:
                     self.reread()  # in the background, so the next easy question is answered straight away
             self._finish(turn)
@@ -555,8 +568,10 @@ class Session:
             self.player.wait()
 
     def _messages(self, asked: str, brain) -> list[dict]:
-        """Everything a brain needs to answer. A brain that isn't on this Mac never sees anything private."""
-        if brain.cloud:
+        """Everything a brain needs to answer. A brain that isn't on this Mac never sees anything private, and a free one nothing about you at all."""
+        if not brain.trusted:
+            history = [{"role": m["role"], "content": "[Personal, so not shown to you.]" if m.get("private") or m.get("personal") else strip_working(m["content"])} for m in self.history[-8:]]
+        elif brain.cloud:
             history = [{"role": m["role"], "content": "[Private, so not shown to you.]" if m.get("private") else strip_working(m["content"])}
                        for m in self.history]
         else:  # old messages must stay word for word the same, or the local brain has to read them all again
@@ -565,6 +580,8 @@ class Session:
 
     def _instructions(self, brain) -> dict:
         today = datetime.now().strftime("%A, %B %-d, %Y")
+        if not brain.trusted:
+            return {"role": "system", "content": "\n\n".join([PERSONA, HERE, FREE, WORK_IT_OUT, "Never call the user sir, madam or any other title.", f"Today is {today}. Each message starts with the time it was said; use it only if asked about the time."])}
         name = (f"Now and then, call the user {self.call_you}." if self.call_you else
                 "Never call the user sir, madam or any other title.")
         parts = [PERSONA, CLOUD if brain.cloud else HERE, *(self.rules if brain.cloud else ()), WORK_IT_OUT if brain.shows_working else "", name,
@@ -572,7 +589,7 @@ class Session:
                  f"Today is {today}. Each message starts with the time it was said; use it only if asked about the time."]
         return {"role": "system", "content": "\n\n".join(filter(None, parts))}
 
-    def _remember(self, asked: str, answered: str, cut_off: bool, private: bool = False) -> None:
-        self.history += [{"role": "user", "content": asked, "private": private},
-                         {"role": "assistant", "content": answered + (" [The user interrupted here.]" if cut_off else ""), "private": private}]
+    def _remember(self, asked: str, answered: str, cut_off: bool, private: bool = False, personal: bool = False) -> None:
+        mark = {"private": private, "personal": personal}
+        self.history += [{"role": "user", "content": asked, **mark}, {"role": "assistant", "content": answered + (" [The user interrupted here.]" if cut_off else ""), **mark}]
         self.history = self.history[-2 * self.remember:]

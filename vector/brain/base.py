@@ -13,6 +13,7 @@ class BrainError(Exception):
 
 class Brain(ABC):
     cloud = False          # True if what you say leaves this Mac
+    trusted = True         # False if it must never be told anything about you, only what you ask
     shows_working = True   # True if it needs to write its working out first, which nobody hears
 
     def __init__(self, settings: dict) -> None:

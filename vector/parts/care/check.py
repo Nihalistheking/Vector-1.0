@@ -72,15 +72,16 @@ class Lessons:
 
     # Whether to look at all
     def worth(self, now: datetime, asked: str, answered: str, did: list[str], big: bool, limit_left: float | None) -> bool:
-        if limit_left is not None and limit_left < LOW_LIMIT:
-            return False
-        if _TEXTS.search(asked) or not answered.strip():
-            return False
-        if not big and len(answered) < 250 and all(d in _TRIVIAL for d in did):
+        if limit_left is not None and limit_left < LOW_LIMIT or not self.matters(asked, answered, did, big):
             return False
         if now.date() - date.fromisoformat(self.state["since"]) < EVERYTHING_FOR:
             return True
         return self.bigger(answered, did, big)
+
+    @staticmethod
+    def matters(asked: str, answered: str, did: list[str], big: bool = False) -> bool:
+        """Not texts, and not things too small to say anything about."""
+        return bool(answered.strip()) and not _TEXTS.search(asked) and (big or len(answered) >= 250 or not all(d in _TRIVIAL for d in did))
 
     @staticmethod
     def bigger(answered: str, did: list[str], big: bool) -> bool:

@@ -42,10 +42,17 @@
     return ui.plain('Lessons', rows ? `<ul class="care-list">${rows}</ul>` : '<p class="soft">When something falls short twice, one short lesson appears here. You can switch it off or delete it.</p>', 'c12');
   }
 
+  function night(d, ui) {
+    const n = d.night || {last: {}, ideas: []}, did = [['read', 'things read'], ['marked', 'answers marked'], ['ideas', 'new ideas']].filter(([k]) => n.last[k]).map(([k, w]) => `<span><b>${n.last[k]}</b> ${w}</span>`).join('');
+    const ideas = n.ideas.map(i => `<li class="care-idea"><span><b>${ui.esc(i.idea)}</b><small>${ui.esc(i.why)}</small></span><span class="care-acts">${i.routine ? `<button data-do="idea_yes" data-value="${i.id}">Set it up</button><button data-do="idea_no" data-value="${i.id}">No thanks</button>` : `<button data-do="idea_no" data-value="${i.id}">Got it</button>`}</span></li>`).join('');
+    return ui.plain('While you were away', `${n.now ? `<p role="status">Qwen4 is working: ${ui.esc(n.now.toLowerCase())}.</p>` : ''}${did ? `<p class="care-night">${did}</p>` : n.now ? '' : '<p class="soft">When you’re away and plugged in, Qwen4 reads what’s new, marks Vector’s answers and looks for ways to do better. It never leaves this Mac, and it only suggests.</p>'}${ideas ? `<ul class="care-list">${ideas}</ul>` : ''}`, 'c12');
+  }
+
   PARTS.care = {
     title: 'Care', place: 'care',
     sample: {
-      now: NOW, redo: 'Renamed notes.txt to Bio notes.txt', said: '', checking: 'Checking everything until January 5.', trouble: [],
+      now: NOW, redo: 'Renamed notes.txt to Bio notes.txt', said: '', checking: 'Claude marks big jobs right away. Qwen4 marks the rest while you’re away.', trouble: [],
+      night: {now: '', last: {read: 212, marked: 9, ideas: 2}, ideas: [{id: 2, idea: 'Get your briefing by itself every weekday at 7.', why: 'You asked for it 8 times in two weeks, mostly before school.', routine: 'every weekday at 7, brief me'}, {id: 1, idea: 'Say which account when you search Google. It’s about three times quicker.', why: 'Searching all of them took over 20 seconds, three times this week.', routine: ''}]},
       space: {used: 412e6, cap: 20e9},
       actions: [
         {id: 9, at: NOW - 600, title: 'Changed Gatsby essay.docx', can: true, undone: false, note: '', link: false},
@@ -63,7 +70,7 @@
     },
     draw(d, ui) {
       const trouble = d.trouble.length ? ui.plain('Something keeps failing', d.trouble.map(t => `<p class="warn">${ui.esc(t)}</p>`).join(''), 'c12') : '';
-      return `${trouble}${timeline(d, ui)}<div class="care-side">${goBack(d, ui)}${scores(d, ui)}</div>${lessons(d, ui)}`;
+      return `${trouble}${night(d, ui)}${timeline(d, ui)}<div class="care-side">${goBack(d, ui)}${scores(d, ui)}</div>${lessons(d, ui)}`;
     },
     empty: ui => ui.plain('Care', '<p class="soft">This fills up once Vector has done something.</p>', 'c12'),
     press(what, value, d, ui) {

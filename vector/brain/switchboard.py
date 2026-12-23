@@ -29,7 +29,8 @@ class Switchboard:
         wanted = settings["brain"]["active"]
         self.auto = wanted == AUTO
         self.active = next(n for n, b in self.brains.items() if not b.cloud) if self.auto else wanted
-        self.cloud: Brain | None = next((b for b in self.brains.values() if b.cloud), None)
+        self.cloud: Brain | None = next((b for b in self.brains.values() if b.cloud and b.trusted), None)
+        self.free: Brain | None = next((b for b in self.brains.values() if b.cloud and not b.trusted), None)  # for easy things, and when Claude runs out
         self._free_gb = free_gb
         self._lock = RLock()
         self._using_gb = 0.0  # what the loaded brain really took, measured
@@ -65,9 +66,9 @@ class Switchboard:
             self._greeted.set()
 
     def cloud_can_cover(self, wait: float = 0) -> bool:
-        """Whether Claude can answer while the local brain is still waking up."""
+        """Whether someone else can answer while the local brain is asleep or waking up."""
         self._greeted.wait(wait)
-        return bool(self.auto and self.cloud and self.cloud.signed_in and not self.cloud.unavailable_reason())
+        return bool(self.auto and (self.cloud and self.cloud.signed_in and not self.cloud.unavailable_reason() or self.free and not self.free.unavailable_reason()))
 
     def _load(self, brain: Brain) -> None:
         before = self._free_gb()
@@ -78,8 +79,12 @@ class Switchboard:
     def pick(self, text: str) -> Pick:
         if not self.auto or self.cloud is None:
             return Pick(self.brain, self.brain.label)
+        if picker.stays(text):
+            return Pick(self.brain, self.brain.label, why="You asked for it to stay on this Mac.")
         need = picker.need(text)
         easy = need == picker.EASY
+        if easy and self.free and self.free.spare():
+            return Pick(self.free, self.free.named("easy"), "easy", why="Really easy, so a free model can do it.")
         if easy and self.brain.ready and not self.brain.slow:
             return Pick(self.brain, self.brain.label, why="Really easy, so it stays on this Mac.")
         if reason := self.cloud.unavailable_reason():
@@ -92,11 +97,23 @@ class Switchboard:
             picker.SOME: "A simple question, so medium is plenty.", picker.MORE: "Medium would do, so it gets high.",
             picker.MOST: "A big one, so it gets everything."}[need])
 
-    def instead(self, reason: str) -> Pick:
-        """The local brain stands in for Claude, and says why the first time."""
-        notice = "" if reason == self._told else f"{reason} I'll use {self.brain.label.split()[0]} for now."
+    def instead(self, reason: str, but: Brain | None = None) -> Pick:
+        """The best free model stands in for Claude, or else the brain on this Mac. It says why the first time."""
+        free = self.free if self.free and self.free is not but and not self.free.unavailable_reason() else None
+        label = free.named("strong") if free else self.brain.label
+        notice = "" if reason == self._told else f"{reason} I'll use {label.split()[0]} for now."
         self._told = reason
-        return Pick(self.brain, self.brain.label, why=reason, notice=notice)
+        return Pick(free or self.brain, label, "strong" if free else None, why=reason, notice=notice)
+
+    def after(self, pick: Pick, reason: str) -> Pick | None:
+        """Who tries next when that one couldn't answer. None if nobody's left."""
+        if not self.auto or not pick.brain.cloud:
+            return None
+        if pick.brain is self.cloud:
+            return self.instead(reason)
+        if pick.effort == "easy" and self.cloud and not self.cloud.unavailable_reason():
+            return Pick(self.cloud, f"{self.cloud.label}, medium", "medium", why="The free model didn't answer.")
+        return self.instead(reason, but=self.free)
 
     def switch(self, name: str) -> Brain:
         """Swap brains. If the new one can't run, the old one stays or comes back."""

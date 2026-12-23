@@ -18,7 +18,7 @@ from vector.phone.talk import BYE, Call, Chat, for_phone, packed
 
 
 class Brain:
-    cloud, brain = True, None
+    cloud, brain, trusted = True, None, True
     def __init__(self, *pieces, problem="", hold=None): self.pieces, self.problem, self.hold, self.seen = pieces, problem, hold, []
     def reply(self, messages, cancel, effort=None):
         self.seen.append(messages[-1]["content"])
@@ -42,7 +42,7 @@ class Session:
 class App:
     def __init__(self, *pieces, **more):
         self.brain, self.session, self.popped, self.pressed, self.jobs = Brain(*pieces, **more), Session(), [], [], Bag(stop=lambda: None)
-        self.brains = Bag(auto=True, pick=lambda text: Bag(brain=self.brain, effort="medium", notice=""), instead=lambda why: Bag(brain=self.spare, effort=None, notice="Offline."))
+        self.brains = Bag(auto=True, pick=lambda text: Bag(brain=self.brain, effort="medium", notice=""), after=lambda pick, why: Bag(brain=self.spare, effort=None, notice="Offline.") if pick.brain is not self.spare else None)
         self.spare = Brain("From the Mac."); self.spare.cloud = False; self.chat = Chat(self); self.approvals = Approvals(patience=2, away=2); self.approvals.elsewhere = self.chat.where_to_ask
     def cardsFor(self, text): return [{"id": "day", "kind": "day", "next": "Bio", "when": "3 PM", "minutes": 9, "buttons": [{"text": "Open", "do": "look"}]}] if "next" in text else []
     def popSoon(self, card): self.popped.append(card)
@@ -110,7 +110,7 @@ def test_a_paired_phone_can_text(web):
 # Texting
 def test_a_text_is_answered_in_writing_only(make):
     app, chat, line = make("It's at ", "three.\n", "- bring a pen"); chat.say("when is bio"); until(lambda: line.of("done")); assert "".join(line.of("piece")) == "It's at three.\n- bring a pen" and not line.of("audio") and not app.session.said
-    assert "by text from their phone] when is bio" in app.brain.seen[0]; [(asked, said, cut, private)] = app.session.kept; assert said == "It's at three.\n- bring a pen" and not cut and not private and app.session.learned and chat.everything()["chat"][-1][:2] == ["vector", "It's at three.\n- bring a pen"]
+    assert "by text from their phone] when is bio" in app.brain.seen[0]; [(asked, said, cut, private, _)] = app.session.kept; assert said == "It's at three.\n- bring a pen" and not cut and not private and app.session.learned and chat.everything()["chat"][-1][:2] == ["vector", "It's at three.\n- bring a pen"]
 
 
 def test_two_texts_in_a_row_both_get_an_answer(make):

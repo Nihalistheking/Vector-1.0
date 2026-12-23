@@ -25,3 +25,4 @@
 .care-recent li>b{flex:none;width:30px;color:var(--hot)}.care-recent li>b.warn{color:var(--warn)}
 .care-recent span{overflow-wrap:anywhere}
 @media (max-width:900px){.care-side{grid-column:1/-1}.care-did{flex-wrap:wrap}.care-did time{width:100%}}
+.care-night{display:flex;flex-wrap:wrap;gap:6px 26px;color:var(--soft)}.care-night b{color:var(--hot);font-size:24px;font-weight:300;margin-right:5px}.care-idea{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.care-idea>:first-child{flex:1 1 320px}

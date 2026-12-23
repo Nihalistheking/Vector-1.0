@@ -1,6 +1,6 @@
 """Decides how hard a question is. It takes no time, because it never asks a model.
 
-Really easy things stay with Qwen4 on this Mac. Everything else goes to Claude, always a step above what the job
+Really easy things go to a free model, or Qwen4 if it's awake. Everything else goes to Claude, always a step above what the job
 needs: a simple question gets medium effort, a harder one gets high, and a big job gets max.
 """
 from __future__ import annotations
@@ -40,6 +40,11 @@ def plain(text: str) -> str:
     text = re.sub(r"[’']", " ", text.lower())
     text = re.sub(r"\b(?:hey |ok |okay )?vector\b[,.!]?", " ", text)
     return " ".join(re.sub(r"[^\w\s%+*/.,-]", " ", text).replace(", ", " ").strip(" .,").split())
+
+
+def stays(text: str) -> bool:
+    """Whether you asked for it to stay on this Mac."""
+    return bool(_HERE.search(plain(text)))
 
 
 def need(text: str) -> str:

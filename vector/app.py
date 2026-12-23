@@ -35,6 +35,7 @@ from .core.mac import MacStats
 from .core.registry import build
 from .core.routines import Routines, in_words as routine_in_words, understand
 from .core.session import LISTENING, SPEAKING, Session
+from .core.shift import Shift
 from .ears.mic import Microphone
 from .ears.wake import Wake
 from .hands.google import ADD as GOOGLE_SIGN_IN, GoogleAccounts
@@ -104,7 +105,10 @@ class VectorApp(F.NSObject):
         self.mic, self.player = Microphone(), Player()
         s["brain"]["active"] = self.choices.now["brain"]
         self.brains = Switchboard(s)
-        self.brains.nap = self.choices.now["nap"]
+        self.brains.nap = self.choices.now["qwen"] == "away"  # Qwen4 only wakes for its own shift, or if nobody else can answer
+        self.freeKey = str((keychain.load("openrouter") or {}).get("key", ""))
+        if self.brains.free:
+            self.brains.free.key, self.brains.free.changed = lambda: self.freeKey, lambda: AppHelper.callAfter(self.showFree)
         if self.brains.cloud:
             self.brains.cloud.on_limits = lambda _: AppHelper.callAfter(self.showClaude)
         ears = build("ears", s["ears"])
@@ -141,7 +145,7 @@ class VectorApp(F.NSObject):
         self.hands.mind, self.hands.leave = self.mind, self.heldBack
         self.takeout = Takeout(config.DATA / "brain")
         self.reader = Reader(self.mind, config.DATA / "brain", [YourTalks(config.DATA / "brain" / ".talks"), YourCalendar(self.day), MacFiles(Path.home(), permissions.can_read_protected_files, (config.ROOT,)), YourTexts(self.inbox.sources[0]), self.takeout],
-                             self.askLocal, self.youAreAway, lambda state: AppHelper.callAfter(self.showReading, state), self.session.reread)
+                             self.askLocal, lambda: self.shift.may(), lambda state: AppHelper.callAfter(self.showReading, state), self.session.reread)
         self.session.approvals, self.session.notebook = self.approvals, self.notebook
         if self.brains.cloud:
             self.brains.cloud.hands = self.hands
@@ -161,6 +165,12 @@ class VectorApp(F.NSObject):
         self.session.rules = tuple(part.rule for part in self.parts.values() if part.rule)
         if care := self.parts.get("care"):
             care.join(self)
+        self.shift = Shift(self.brains.brain, self.youAreAway, self.askLocal, on=lambda: self.choices.now["big_read"] and self.session._ready, stays=lambda: not self.brains.nap or not self.brains.auto,
+                           wake=self.session._prepare, told=lambda state: AppHelper.callAfter(self.showShift, state))
+        self.shift.add("Reading", lambda: bool(self.reader.waiting()), self.readAwhile)
+        if care:
+            self.shift.add("Marking the day's answers", lambda: bool(care.night.state["waiting"]), care.mark)
+            self.shift.add("Looking for ways to do better", lambda: care.night.due(datetime.now()), care.look_for_ideas)
         self.google = GoogleAccounts(self.hands.browser, config.DATA / "browser")
         self.partTools, self.partRules = [*self.hands.extra, *control.tools(self.hands)], (*self.session.rules, control.RULE, BY_TEXT)
         self.chat = Chat(self)
@@ -196,6 +206,9 @@ class VectorApp(F.NSObject):
         Thread(target=self.watchTexts, name="texts", daemon=True).start()
         Thread(target=self.watchMail, name="mail", daemon=True).start()
         Thread(target=self.startMind, name="mind", daemon=True).start()
+        if self.brains.free:
+            self.showFree()
+            Thread(target=self.brains.free.watch, name="free", daemon=True).start()
         Thread(target=self.watchMusic, name="music", daemon=True).start()
         every(1800, lambda _: self.readSchool())
         self.readSchool()
@@ -874,6 +887,13 @@ class VectorApp(F.NSObject):
             self.openKeySettings_(None)
         elif what == "permit" and value in {p.id for p in permissions.ALL}:
             Thread(target=permissions.ask_one, args=(value,), daemon=True).start()
+        elif what == "free" and self.brains.free:
+            if value == "add":
+                AppHelper.callAfter(self.connectFree)
+            elif value == "site":
+                A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_("https://openrouter.ai/settings/keys"))
+            elif value == "remove":
+                self.forgetFree()
         elif what == "sign_in" and self.brains.cloud:
             self.signInToClaude()
 
@@ -886,8 +906,8 @@ class VectorApp(F.NSObject):
                 self.session.use_brain(value)
             elif key == "wake":
                 self.setWake()
-            elif key == "nap":
-                self.session.nap(value)
+            elif key == "qwen":
+                self.session.nap(value == "away")
             elif key in ("voice", "pace"):
                 self.session.sound_like(self.choices.now["voice"], self.pace(), "This is how I'll sound from now on.")
             elif key == "talk":
@@ -907,7 +927,10 @@ class VectorApp(F.NSObject):
         """Because you pressed the button under Controls. It opens Calculator and TextEdit behind everything for a moment."""
         cloud, local = self.brains.cloud, self.brains.brain
         found = [("Talk key", bool(self.keys.start()), "Hold Right Option in any app"), ("Claude", bool(cloud and cloud.check_sign_in()), "Signed in with your plan" if cloud and cloud.signed_in else "Sign in under Connections"),
-                 ("Qwen4", local.ready, "Ready" if local.ready else "Still waking up")]
+                 ("Qwen4", local.ready or not local.unavailable_reason(), "Ready" if local.ready else local.unavailable_reason() or "Asleep until you're away" if self.brains.nap else "Still waking up")]
+        if self.freeKey:
+            wrong = self.brains.free.check()
+            found.append(("Free models", not wrong, wrong or f"{self.brains.free.named('easy')} and {self.brains.free.named('strong')}"))
         show = lambda done: AppHelper.callAfter(self.hud.hear, "checks", {"done": done, "list": [{"what": w, "works": ok, "words": s} for w, ok, s in found]})
         show(False)
         for result in selftest.checks():
@@ -928,7 +951,10 @@ class VectorApp(F.NSObject):
         log.info("Your second brain has %d notes", len(self.mind))
         Thread(target=self.watchNotes, name="notes", daemon=True).start()
         if not os.environ.get("VECTOR_DATA"):  # a test with throwaway settings must never go through your real files
-            self.reader.run(lambda: self.choices.now["big_read"])
+            if self.choices.now["big_read"]:
+                self.reader.waiting()  # puts everything on the map by name, and counts what's left
+                AppHelper.callAfter(self.showReading, self.reader.state())
+            self.shift.run()
 
     @objc.python_method
     def addGoogle(self, exports: list[str]) -> None:
@@ -979,7 +1005,7 @@ class VectorApp(F.NSObject):
     @objc.python_method
     def youAreAway(self) -> bool:
         """Five minutes without touching the Mac, plugged in, and nobody talking to Vector. If a video could be playing, three hours."""
-        if self.session.state not in ("idle", "stopped") or not self.brains.brain.ready or self.brains.brain.cloud:
+        if self.session.state not in ("idle", "stopped") or self.brains.brain.cloud or self.chat.turn:
             return False
         alone = Q.CGEventSourceSecondsSinceLastEventType(Q.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)
         return alone > 300 and mac.plugged_in() and (alone > 3 * 3600 or not mac.screen_held_on())
@@ -993,6 +1019,56 @@ class VectorApp(F.NSObject):
             return self.brains.brain.fill_in(messages, shape, stop)
         finally:
             info.endActivity_(awake)
+
+    @objc.python_method
+    def readAwhile(self, ask, may) -> int:
+        read = self.reader.read_for_a_while()
+        if care := self.parts.get("care"):
+            care.read(read)
+        return read
+
+    @objc.python_method
+    def showShift(self, state: dict) -> None:
+        if care := self.parts.get("care"):
+            care.shift = state
+            care._refresh()
+
+    # The free models online
+    @objc.python_method
+    def showFree(self) -> None:
+        free = self.brains.free
+        if free:
+            self.hud.hear("free", {"on": bool(self.freeKey), "quick": free.named("easy"), "strong": free.named("strong"), "left": free.left, "limit": free.limit, "says": free.unavailable_reason() if self.freeKey else ""})
+
+    @objc.python_method
+    def connectFree(self) -> None:
+        """You paste your own key into a Mac box, and it goes straight to your Keychain."""
+        typed = login.ask("Connect the free models", "Paste your key from openrouter.ai. It's kept in your Mac's Keychain, and only sent to OpenRouter. Free models may keep what you ask them, so Vector never tells them anything about you.",
+                          [("key", "OpenRouter key", True)])
+        if not typed:
+            return
+        if not re.fullmatch(r"sk-or-[\w-]{20,200}", typed["key"]):
+            self.hud.hear("caption", "That doesn't look like an OpenRouter key. They start with sk-or.")
+            return
+        self.freeKey = typed["key"]
+
+        def go() -> None:
+            self.brains.free.trouble = ""
+            self.brains.free.refresh()
+            wrong = self.brains.free.check()
+            if wrong and "accept" in wrong:
+                self.freeKey = ""
+            else:
+                keychain.save("openrouter", {"key": self.freeKey})
+            AppHelper.callAfter(self.showFree)
+            self.bus.send("caption", wrong or f"Connected. {self.brains.free.named('easy')} takes easy questions, and {self.brains.free.named('strong')} fills in when Claude runs out.")
+        Thread(target=go, name="free", daemon=True).start()
+
+    @objc.python_method
+    def forgetFree(self) -> None:
+        keychain.forget("openrouter")
+        self.freeKey, self.brains.free.trouble, self.brains.free.left = "", "", None
+        self.showFree()
 
     @objc.python_method
     def showReading(self, state: dict) -> None:

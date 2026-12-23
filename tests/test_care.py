@@ -314,22 +314,24 @@ LONG = "Here is your plan. " * 30
 
 
 def run(care, host, result, asked="Plan my week", **more):
+    """Something finished, and Qwen4 marked it while you were away."""
     host.answers.append(result)
     care.finished(asked, LONG, **more)
+    care.mark(host.qwen, lambda: True)
 
 
 def test_what_gets_checked(made):
     care, h, host, d = made
     run(care, host, marks())
-    assert host.tasks[-1][1]["model"] == "haiku" and care.lessons.state["checks"]
-    run(care, host, marks(), big=True); assert host.tasks[-1][1]["model"] == "sonnet"
+    assert host.tasks[-1][1] == {"qwen": True} and care.lessons.state["checks"], "small things wait for Qwen4, and use none of your Claude limit"
+    run(care, host, marks(), big=True); assert host.tasks[-1][1]["model"] == "sonnet", "big work is marked by Claude, right away"
     n = len(host.tasks)
     care.finished("open Safari", "Opening it.", did=["open_app"])
     care.finished("what did my texts say", LONG)
-    host.left = 20; care.finished("Plan my week", LONG); host.left = 80
-    assert len(host.tasks) == n, "not trivial things, texts, or when the limit is nearly gone"
-    host.clock = NOW + timedelta(days=15)
-    care.finished("Plan my week", LONG); assert len(host.tasks) == n, "after two weeks only bigger jobs"
+    assert len(host.tasks) == n and not care.night.state["waiting"], "not trivial things or texts"
+    host.left = 20; care.finished("Make a guide", LONG, did=["write_file"]); host.left = 80; assert len(host.tasks) == n and len(care.night.state["waiting"]) == 1, "with little Claude left, Qwen4 does the big ones too"
+    care.finished("Plan my week", LONG); assert care.mark(host.qwen, lambda: False) == 0 and len(care.night.state["waiting"]) == 2, "you came back"
+    host.clock = NOW + timedelta(days=15); care.night.state["waiting"] = []; n = len(host.tasks)
     host.answers.append(marks()); care.finished("Make a guide", LONG, did=["write_file"]); assert len(host.tasks) == n + 1
 
 
@@ -415,6 +417,28 @@ def test_screen_data_is_plain_json(made):
     care, h, host, d = made
     h.do("write_file", {"path": str(d / "a.txt"), "text": "a"}); run(care, host, marks())
     data = json.loads(json.dumps(care.data()))
-    assert data["actions"][0]["title"] == "Saved a.txt" and data["days"][0]["count"] == 1 and data["checking"] == "Checking everything until January 5."
+    assert data["actions"][0]["title"] == "Saved a.txt" and data["days"][0]["count"] == 1 and data["checking"].startswith("Claude marks big jobs")
     care.told("undo", data["actions"][0]["id"]); assert not (d / "a.txt").exists() and host.questions and care.data()["redo"] == "Saved a.txt"
     care.told("redo", ""); assert (d / "a.txt").exists()
+
+
+# What Qwen4 does while you're away
+def test_your_word_beats_its_own_score(made):
+    care, h, host, d = made; care.finished("Plan my week", LONG); care.new_turn(); assert care.answer("That was too long."); assert not care.night.state["waiting"] and care.lessons.state["checks"][-1]["by"] == "you"
+
+
+def test_it_finds_ideas_only_in_what_really_happened(made, tmp_path):
+    care, h, host, d = made; care.pages = tmp_path / "talks"; care.pages.mkdir(); routines = []; care.add_routine = routines.append
+    (care.pages / "2026-12-21.txt").write_text("".join(f"Me: brief me {w} please\nVector: ok\n\n" for w in ("on today", "on today", "on today")) + "Me: what did the doctor say about my flu\nVector: x\n\n" * 4); (care.pages / "2026-11-01.txt").write_text("Me: old thing asked\n" * 5)
+    care.night.took(host.now(), "search all my accounts for the lab", 23.4); care._failing["browse"] = {"count": 3, "told": 0, "why": "No page"}
+    host.answers.append({"ideas": [{"idea": "Get your briefing by itself every weekday at 7.", "why": "Asked 3 times", "routine": "every weekday at 7, brief me"}, {"idea": "Turn off asking first when sending texts.", "why": "", "routine": ""}, {"idea": "Submit homework by itself.", "why": "", "routine": ""}]})
+    assert care.look_for_ideas(host.qwen, lambda: True) == 1; facts = host.tasks[-1][0]; assert "Asked 3 times in two weeks: brief me on today please" in facts and "Took 23 seconds" in facts and "browse" in facts and "flu" not in facts and "old thing" not in facts
+    [idea] = care.data()["night"]["ideas"]; care.told("idea_yes", idea["id"]); assert routines == ["every weekday at 7, brief me"] and care.data()["night"]["ideas"] == []
+    assert not care.night.due(host.now()) and care.night.due(host.now() + timedelta(hours=21)); host.answers.append({"ideas": [{"idea": "Get your briefing by itself, every weekday at 7", "why": "", "routine": ""}]}); assert care.look_for_ideas(host.qwen, lambda: True) == 0, "never the same one twice"
+
+
+def test_your_briefing_says_what_it_did(made): care, h, host, d = made; assert care.cards("brief me") == []; care.read(12); care.read(3); run(care, host, marks()); [c] = care.cards("brief me"); assert [(x["text"], x["side"]) for x in c["items"]] == [("Things read", "15"), ("Answers marked", "1")] and care.cards("what is due") == []
+
+
+@pytest.mark.parametrize("said, why", [("What did the doctor say about my flu", "health"), ("Where are my allergy pills", "health"), ("How much money do I have", "money"), ("How vaccines work", ""), ("A cold front is coming", ""), ("How do you treat asthma in biology class", ""), ("The doctor in the novel is kind", "")])
+def test_health_and_money_stay_out_even_in_a_question(said, why): from vector.mind.taste import never; assert never(said) == why

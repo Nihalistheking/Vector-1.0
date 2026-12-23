@@ -16,6 +16,7 @@ _HEALTH = [re.compile(p) for p in (
     rf"^(?i:(?:has|have|had|got|is|was|feels?|felt|caught|broke|sprained)\b[^.;]{{0,22}}\b{_ILLNESS})\b",
     r"(?i)\b(?:my|his|her|their|your|the user's|mom's|dad's) (?:doctor|therapist|psychiatrist|psychologist|counselor's diagnosis|medication|meds|inhaler|prescription|diagnosis|symptoms?|blood (?:test|pressure|sugar)|weight|bmi|surgery|x-?ray|mri)\b",
     r"(?i)\b(?:diagnosed|prescribed|hospitali[sz]ed|in therapy|therapy (?:session|appointment)|takes? (?:medication|medicine|meds|pills)|doctor'?s? appointment|er visit|went to the (?:er|hospital|doctor)|dentist|orthodontist|braces (?:on|off))\b",
+    rf"(?i)\b(?:my|his|her|their|your|mom's|dad's) (?:\w+ )?{_ILLNESS}\b", r"(?i)\b(?:my|his|her|their|your) (?:\w+ )?(?:pills?|medicine|shots?|vaccines?|vaccination)\b", r"(?i)\b(?:the|my|a) doctors? (?:say|says|said|told|thinks?|gave|wants?)\b",
     r"(?i)\b(?:has|have|had|goes to|go to|going to|went to|starts?|started|attends?|after|before) (?:[\w-]+ ){0,2}(?<!gene )(?<!cell )therapy\b(?! (?:dog|research|lab|intern|project))",
     r"(?i)\b(?:sees?|seeing|saw|visit(?:s|ed|ing)?) (?:an? |the |his |her |their |your |my )?(?:\w+ )?(?:therapist|doctor|psychiatrist|psychologist|dermatologist|pediatrician)\b")]
 # Bare names have no sentence around them to go by: the title of an appointment, or the name of a file
@@ -30,6 +31,7 @@ _JOINS = re.compile(r"[_\-.]+")
 _MONEY = [re.compile(p, re.I) for p in (
     r"[$€£₹]\s?\d", r"\b\d[\d,.]*\s?(?:dollars|bucks|usd|euros|rupees)\b", r"\b(?:salary|paycheck|allowance|net worth|mortgage|credit score|tax(?:es)? (?:return|refund)|in debt|student loans?|bank (?:account|balance|statement)|venmo|paypal|cash ?app|zelle)\b",
     r"\b(?:owes?|owed|lent|loaned|borrowed|paid|pays|spent|spends|charged|earns?|earned|makes)\b[^.;]{0,24}\b(?:money|cash|a (?:hundred|thousand|fortune)|rent|bills?)\b", r"\b(?:can'?t|cannot|couldn'?t) afford\b", r"\bfamily'?s? (?:finances|income|money)\b",
+    r"\bhow much (?:money|cash) (?:do|does|did|can) (?:i|we|he|she|they)\b|\b(?:my|our|his|her|their) (?:savings|money|debt|finances)\b",
     r"\b(?:online banking|bank (?:card|login|details)|(?:chase|citi|wells fargo|capital one|bank of america|discover) (?:card|account|online|login))\b")]
 _DRAMA = [re.compile(p, re.I) for p in (
     r"\b(?:argu(?:ed|ing|ment)|fight(?:ing)?|fought|beef|falling.out|drama) (?:with|between)\b", r"\b(?:broke up|breakup|break(?:ing)? up with|dumped|cheated on|cheating on (?:him|her|them)|got back together|hooked up|ghosted|crush on|ex-?(?:boyfriend|girlfriend)|jealous of)\b",

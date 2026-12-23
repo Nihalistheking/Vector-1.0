@@ -13,6 +13,7 @@ ENGINES = {
     "brain": {
         "llama": "vector.brain.llama:LlamaBrain",
         "claude": "vector.brain.claude:ClaudeBrain",
+        "free": "vector.brain.free:FreeBrain",
     },
     "screen": {"hologram": "vector.hud.hologram:Hologram", "none": "vector.hud.base:NoHud"},
 }

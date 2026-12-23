@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from threading import Lock, Thread
 
 from ...hands import files
@@ -16,7 +17,7 @@ from ...hands.mac import Trouble
 from ...hands.safety import ASK, OK, Verdict
 from ...hands.toolbox import Tool, text
 from .. import Part
-from . import check, daybook
+from . import check, daybook, night
 from .undo import Undo, spoken_time
 
 log = logging.getLogger("vector.care")
@@ -36,6 +37,10 @@ class Care(Part):
         super().__init__(host)
         self.undo = Undo(host.data / "undo", skip=(host.data.parent,), clock=lambda: self.host.now().timestamp())
         self.lessons = check.Lessons(host.load("lessons"), host.now())
+        self.night = night.Night(host.load("night"))
+        self.pages: Path | None = None          # what you and Vector said each day (see join)
+        self.add_routine = lambda words: None
+        self.shift: dict = {}                  # what Qwen4 is doing right now
         self.undo.handlers.update(day=self._day, setting=self._setting, routine=self._routine)
         self.undo.changed = self._refresh
         self.take_back = daybook.remove
@@ -86,6 +91,9 @@ class Care(Part):
                     log.exception("Couldn't note a change in Google")
             app.brains.cloud.connections.noticed = noticed
 
+        self.pages = app.talks._folder
+        self.add_routine = lambda words: AppHelper.callAfter(app.told, "routine", words)
+        app.bus.on("turn_done", self._timed)
         self.apply_setting = lambda key, value: AppHelper.callAfter(app.choose, key, value)
         self.routines_changed = lambda: AppHelper.callAfter(app.hud.hear, "routines", app.routines.all)
         self._watch_routines(app.routines)
@@ -204,6 +212,12 @@ class Care(Part):
     def sent(self, what: str) -> None:
         self.undo.cant(f"Sent {what}", "A sent message can't be unsent.")
 
+    def _timed(self, turn) -> None:
+        """How long you waited for the answer to start."""
+        marks = turn.marks
+        if self._last and "released" in marks and "answering" in marks and not turn.private:
+            self.night.took(self.host.now(), self._last, marks["answering"] - marks["released"])
+
     # What Vector does, so it can be checked
     def new_turn(self) -> None:
         self._did, self._written = [], ""
@@ -243,9 +257,53 @@ class Care(Part):
         did = list(self._did) if did is None else did
         written, self._written = self._written, ""
         self._last, self._since, self._asked_back = asked, 0, answered.rstrip().endswith("?")
-        if not self.lessons.worth(self.host.now(), asked, answered, did, big, self.host.limit_left()):
-            return
-        self.spawn(lambda: self._check(asked, answered, did, written, big))
+        now, left = self.host.now(), self.host.limit_left()
+        if self.lessons.bigger(answered, did, big) and self.lessons.worth(now, asked, answered, did, big, left):
+            self.spawn(lambda: self._check(asked, answered, did, written, big))  # big work is marked right away, by Claude
+        elif self.lessons.matters(asked, answered, did, big):
+            with self._lock:  # and everything else tonight, by Qwen4, for free
+                self.night.keep(asked, answered, did, written)
+                self._save_night()
+
+    # While you're away
+    def mark(self, ask, may) -> int:
+        done = self.night.mark(self.lessons, ask, may, self.host.now, lambda: (self._save(), self._save_night()))
+        self.night.state["last"] = {**self._last_night(), "marked": self._last_night().get("marked", 0) + done}
+        self._save_night()
+        self._refresh()
+        return done
+
+    def look_for_ideas(self, ask, may) -> int:
+        now = self.host.now()
+        new = self.night.look(self.night.facts(self.lessons, self.pages, self._failing, now), ask, may, now)
+        self.night.state["last"] = {**self._last_night(), "ideas": self._last_night().get("ideas", 0) + new}
+        self._save_night()
+        self._refresh()
+        return new
+
+    def read(self, count: int) -> None:
+        """Qwen4 read this many things for your second brain."""
+        if count:
+            self.night.state["last"] = {**self._last_night(), "read": self._last_night().get("read", 0) + count}
+            self._save_night()
+            self._refresh()
+
+    def _last_night(self) -> dict:
+        """What's been done since noon, so one night counts as one."""
+        day = (self.host.now() - timedelta(hours=12)).date().isoformat()
+        last = self.night.state["last"]
+        return last if last.get("day") == day else {"day": day}
+
+    def _save_night(self) -> None:
+        self.host.save("night", self.night.state)
+
+    def cards(self, text: str) -> list[dict]:
+        """With your briefing: what Qwen4 did while you were away."""
+        last = self.night.state["last"]
+        if not re.search(r"\b(?:brief(?:ing| me)|good morning|catch me up)\b", text, re.I) or not last.get("day") or not any(last.get(k) for k in ("read", "marked", "ideas")):
+            return []
+        items = [{"text": words, "side": str(last[k])} for k, words in (("read", "Things read"), ("marked", "Answers marked"), ("ideas", "New ideas, on the Care page")) if last.get(k)]
+        return [{"id": "night", "kind": "list", "title": "While you were away", "items": items, "stay": 14}]
 
     def _check(self, asked: str, answered: str, did: list[str], written: str, big: bool) -> None:
         big = self.lessons.bigger(answered, did, big)
@@ -276,7 +334,9 @@ class Care(Part):
             return None  # "great" may be your answer to its question
         with self._lock:
             self.lessons.said(self.host.now(), kind, teaches, self._last, said.strip())
+            self.night.forget(self._last)  # you've said how it was, so Qwen4 doesn't get a say
             self._save()
+            self._save_night()
         self._since = 9
         self._refresh()
         if not only:
@@ -332,7 +392,12 @@ class Care(Part):
 
     # The screen
     def told(self, what: str, value) -> None:
-        if what == "lesson" or what == "forget":
+        if what in ("idea_yes", "idea_no"):
+            if (idea := self.night.answer(int(value))) and what == "idea_yes" and idea["routine"]:
+                self.add_routine(idea["routine"])
+            self._save_night()
+            self._refresh()
+        elif what == "lesson" or what == "forget":
             with self._lock:
                 (self.lessons.toggle if what == "lesson" else self.lessons.delete)(int(value))
                 self._save()
@@ -392,7 +457,6 @@ class Care(Part):
         days: dict[str, list[float]] = {}
         for c in state["checks"]:
             days.setdefault(datetime.fromtimestamp(c["at"]).date().isoformat(), []).append(c["score"])
-        first = datetime.fromisoformat(state["since"]) + check.EVERYTHING_FOR
         redo = self.undo.next_redo()
         return {
             "actions": [{"id": a["id"], "at": a["at"], "title": a["title"], "undone": a["state"] == "undone", "can": bool(a["ops"]), "note": a.get("note", ""), "link": bool(a.get("link"))}
@@ -405,7 +469,8 @@ class Care(Part):
                          "from": [{"job": f["job"], "why": f["why"], "by": f["by"], "day": f"{datetime.fromtimestamp(f['at']):%b %-d}"} for f in x["from"]]}
                         for x in sorted(state["lessons"], key=lambda x: (x["state"] != "on", -x["made"]))[:40]],
             "trouble": [f"{n.replace('_', ' ').capitalize()} keeps failing. {f['why']}".strip() for n, f in self._failing.items() if f["count"] >= _FAILING],
-            "checking": f"Checking everything until {first:%B %-d}." if now < first else "Checking the bigger jobs.",
+            "checking": "Claude marks big jobs right away. Qwen4 marks the rest while you're away" + (f", {len(self.night.state['waiting'])} waiting." if self.night.state["waiting"] else "."),
+            "night": {"now": self.shift.get("now", ""), "last": self.night.state["last"], "ideas": [{**x, "day": f"{datetime.fromtimestamp(x['at']):%b %-d}"} for x in self.night.state["ideas"]][::-1]},
             "now": now.timestamp()}
 
 

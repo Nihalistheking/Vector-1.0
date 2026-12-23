@@ -293,6 +293,7 @@ class Chat:
         app, session, text, whole = self.app, self.app.session, turn.text, []
         private = texting.wants_reading(text) is not None or texting.wants_sending(text) is not None
         asked, cloud, at_once = f"[{datetime.now():%-I:%M %p}{SAID.get((turn.where, turn.aloud), '')}] {text}", False, None
+        personal, session._looked = False, False
         self.saying, self._unanswered = "", text if turn.aloud else ""
         self.send("state", "thinking")
         if turn.files:
@@ -322,14 +323,15 @@ class Chat:
                     out(at_once)
             else:
                 pick = app.brains.pick(text)
-                try:
-                    cloud = pick.brain.cloud
-                    self._read_out(turn, text, asked, pick, whole, out)
-                except BrainError as e:
-                    if whole or turn.cancel.is_set() or not pick.brain.cloud or not app.brains.auto:
-                        raise
-                    cloud = False
-                    self._read_out(turn, text, asked, app.brains.instead(str(e)), whole, out)
+                while True:
+                    try:
+                        cloud = pick.brain.cloud
+                        personal = self._read_out(turn, text, asked, pick, whole, out)
+                        break
+                    except BrainError as e:  # it couldn't, so the next best steps in
+                        if whole or turn.cancel.is_set() or not (following := app.brains.after(pick, str(e))):
+                            raise
+                        pick = following
                 if not whole and not turn.cancel.is_set():
                     raise BrainError("I lost my train of thought there. Could you ask me again?")
         except BrainError as e:
@@ -355,26 +357,28 @@ class Chat:
             if turn.where == "phone" and shown and not turn.aloud and not cut_off:
                 self.nudge("Your answer is ready." if private else speakable(shown))
             if said and not (cut_off and turn.aloud and not shown):
-                session._remember(asked, shown if cut_off else said, cut_off, private)
+                session._remember(asked, shown if cut_off else said, cut_off, private, personal or session._looked)
                 if session.learned_from and not private and not at_once:
                     session.learned_from(text, strip_working(said))
                 if cloud:
                     session.reread()
 
-    def _read_out(self, turn: Turn, text: str, asked: str, pick, whole: list[str], out) -> None:
+    def _read_out(self, turn: Turn, text: str, asked: str, pick, whole: list[str], out) -> bool:
+        """True if it was told anything about you."""
         session = self.app.session
         if pick.notice:
             out(pick.notice + " ")
-        notes = session.facts(text, pick.brain.cloud) if session.facts else ""
+        notes = session.facts(text, pick.brain.cloud) if session.facts and pick.brain.trusted else ""
 
         def got(card: str) -> None:
             if made := cards.clean(card):
                 self._card(turn, {**made, "id": f"claude:{time.time():.0f}"})
         for piece in without(without_working(pick.brain.reply(session._messages(asked + notes, pick.brain), turn.cancel, pick.effort)), "card", got=got):
             if turn.cancel.is_set():
-                return
+                break
             whole.append(piece)
             out(piece)
+        return bool(notes)
 
     def _card(self, turn: Turn, card: dict) -> None:
         if turn.where in ("phone", "messages"):

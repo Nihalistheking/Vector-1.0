@@ -2,6 +2,8 @@
 # Builds Vector Texts, the helper for Vector's own Messages account. Rebuilding it means allowing Full Disk Access again.
 set -e
 cd "$(dirname "$0")"
+# Apple's small command line tools are enough, and unlike Xcode they don't stop to ask about a license
+[ -d /Library/Developer/CommandLineTools ] && export DEVELOPER_DIR=/Library/Developer/CommandLineTools
 app="${1:-../../data/helper.noindex/Vector Texts.app}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
